@@ -4,6 +4,7 @@ import { LeaguesController } from './api/leagues.controller';
 import { CreateLeagueUseCase } from './application/create-league.use-case';
 import { JoinLeagueUseCase } from './application/join-league.use-case';
 import { GetLeaderboardUseCase } from './application/get-leaderboard.use-case';
+import { GetMyLeaguesUseCase } from './application/get-my-leagues.use-case';
 
 @Module({
   imports: [PrismaModule],
@@ -12,6 +13,7 @@ import { GetLeaderboardUseCase } from './application/get-leaderboard.use-case';
     CreateLeagueUseCase,
     JoinLeagueUseCase,
     GetLeaderboardUseCase,
+    GetMyLeaguesUseCase
   ],
 })
 export class LeaguesModule {}
