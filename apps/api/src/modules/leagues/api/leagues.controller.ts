@@ -9,6 +9,7 @@ import { JoinLeagueUseCase } from '../application/join-league.use-case';
 import { GetLeaderboardUseCase } from '../application/get-leaderboard.use-case';
 import { createLeagueSchema, joinLeagueSchema } from './dto/league.dto';
 import type { CreateLeagueDto, JoinLeagueDto } from './dto/league.dto';
+import { GetMyLeaguesUseCase } from '../application/get-my-leagues.use-case';
 
 @ApiTags('Leagues')
 @ApiBearerAuth('onside-jwt')
@@ -18,74 +19,65 @@ export class LeaguesController {
     private readonly createLeague: CreateLeagueUseCase,
     private readonly joinLeague: JoinLeagueUseCase,
     private readonly getLeaderboard: GetLeaderboardUseCase,
-  ) {}
+    private readonly getMyLeagues: GetMyLeaguesUseCase, 
+  ) { }
 
-  // @Post()
-  // // @UsePipes(new ZodValidationPipe(createLeagueSchema))
-  // @ApiOperation({ summary: 'Create a private league' })
-  // async create(@CurrentUser() user: AuthUser,
-  // //  @Body() dto: CreateLeagueDto
-  //     @Body(new ZodValidationPipe(createLeagueSchema)) dto: CreateLeagueDto,
-  
-  // ) {
-  //   return this.createLeague.execute(user.id, dto);
-  // }
 
   @Post()
-@ApiOperation({ summary: 'Create a private league' })
-@ApiBody({
-  schema: {
-    type: 'object',
-    required: ['name'],
-    properties: {
-      name: {
-        type: 'string',
-        example: 'My Private League',
-        minLength: 3,
-        maxLength: 50,
+  @ApiOperation({ summary: 'Create a private league' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: {
+          type: 'string',
+          example: 'My Private League',
+          minLength: 3,
+          maxLength: 50,
+        },
       },
     },
-  },
-})
-// @UsePipes(new ZodValidationPipe(createLeagueSchema))
-async create(
-  @CurrentUser() user: AuthUser,
-  //@Body() dto: CreateLeagueDto,
-  @Body(new ZodValidationPipe(createLeagueSchema)) dto: CreateLeagueDto,
-  
-) {
-  return this.createLeague.execute(user.id, dto);
-}
+  })
+  // @UsePipes(new ZodValidationPipe(createLeagueSchema))
+  async create(
+    @CurrentUser() user: AuthUser,
+    //@Body() dto: CreateLeagueDto,
+    @Body(new ZodValidationPipe(createLeagueSchema)) dto: CreateLeagueDto,
+
+  ) {
+    return this.createLeague.execute(user.id, dto);
+  }
+
 
   @Get('me')
   @ApiOperation({ summary: 'Get all leagues I belong to' })
-  async getMyLeagues(@CurrentUser() user: AuthUser) {
-    // Implementation pending or simple Prisma query
-    return [];
+  async getMyLeaguesForUser(@CurrentUser() user: AuthUser) {
+    return this.getMyLeagues.execute(user.id); // <-- DELEGATE TO USE CASE
   }
 
   @Post('join')
   // @UsePipes(new ZodValidationPipe(joinLeagueSchema))
   @ApiOperation({ summary: 'Join a league via invite code' })
   @ApiBody({
-  schema: {
-    type: 'object',
-    properties: {
-      inviteCode: {
-        type: 'string',
-        example: 'ABC123',
-        description: 'League invitation code',
+    schema: {
+      type: 'object',
+      properties: {
+        inviteCode: {
+          type: 'string',
+          example: 'ABC123',
+          description: 'League invitation code',
+        },
       },
+      required: ['inviteCode'],
     },
-    required: ['inviteCode'],
-  },
-})
+  })
   async join(
-    @CurrentUser() user: AuthUser, 
-     //@Body() dto: JoinLeagueDto
-  @Body(new ZodValidationPipe(joinLeagueSchema)) dto: JoinLeagueDto,
-  
-) {
+    @CurrentUser() user: AuthUser,
+    //@Body() dto: JoinLeagueDto
+    @Body(new ZodValidationPipe(joinLeagueSchema)) dto: JoinLeagueDto,
+
+  ) {
     return this.joinLeague.execute(user.id, dto.inviteCode);
   }
 
