@@ -55,7 +55,7 @@ export class LeaguesController {
   @Get('me')
   @ApiOperation({ summary: 'Get all leagues I belong to' })
   async getMyLeaguesForUser(@CurrentUser() user: AuthUser) {
-    return this.getMyLeagues.execute(user.id); // <-- DELEGATE TO USE CASE
+    return this.getMyLeagues.execute(user.id);
   }
 
   @Post('join')
