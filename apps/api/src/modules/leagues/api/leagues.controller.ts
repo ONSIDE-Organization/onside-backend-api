@@ -10,6 +10,7 @@ import { GetLeaderboardUseCase } from '../application/get-leaderboard.use-case';
 import { createLeagueSchema, joinLeagueSchema } from './dto/league.dto';
 import type { CreateLeagueDto, JoinLeagueDto } from './dto/league.dto';
 import { GetMyLeaguesUseCase } from '../application/get-my-leagues.use-case';
+import { GetLeagueMembersUseCase } from '../application/get-league-members.use-case';
 
 @ApiTags('Leagues')
 @ApiBearerAuth('onside-jwt')
@@ -20,6 +21,7 @@ export class LeaguesController {
     private readonly joinLeague: JoinLeagueUseCase,
     private readonly getLeaderboard: GetLeaderboardUseCase,
     private readonly getMyLeagues: GetMyLeaguesUseCase, 
+    private readonly getLeagueMembers: GetLeagueMembersUseCase
   ) { }
 
 
@@ -92,10 +94,18 @@ export class LeaguesController {
     return this.getLeaderboard.execute(leagueId, matchweekId);
   }
 
+  // @Get(':id/members')
+  // @ApiOperation({ summary: 'Get league members and their active picks' })
+  // async members(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  //   // Implementation pending
+  //   return [];
+  // }
   @Get(':id/members')
   @ApiOperation({ summary: 'Get league members and their active picks' })
-  async members(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    // Implementation pending
-    return [];
+  async members(
+    @CurrentUser() user: AuthUser, 
+    @Param('id', ParseUUIDPipe) id: string
+  ) {
+    return this.getLeagueMembers.execute(user.id, id); // <-- DELEGATE
   }
 }
