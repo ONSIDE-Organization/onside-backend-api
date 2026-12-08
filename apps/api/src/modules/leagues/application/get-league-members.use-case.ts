@@ -73,7 +73,7 @@ export class GetLeagueMembersUseCase {
       });
 
       // Group the picks by userId for easy lookup by the frontend
-      picksMap = picks.reduce((acc, pick) => {
+      picksMap = picks.reduce((acc: Record<string, any[]>, pick: (typeof picks)[number]) => {
         if (!acc[pick.userId]) acc[pick.userId] = [];
         acc[pick.userId].push({
           predictionId: pick.predictionId,
@@ -88,7 +88,7 @@ export class GetLeagueMembersUseCase {
     // 6. Map the picks to the corresponding members
     return {
       matchweekId: activeMatchweek?.id || null,
-      members: members.map((member) => ({
+      members: members.map((member: (typeof members)[number]) => ({
         joinedAt: member.joinedAt,
         user: member.user,
         activePicks: picksMap[member.userId] || [], // Empty array if they haven't picked
