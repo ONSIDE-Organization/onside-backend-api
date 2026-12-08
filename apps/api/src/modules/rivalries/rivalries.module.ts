@@ -7,9 +7,10 @@ import { AcceptRivalryUseCase } from './application/accept-rivalry.use-case';
 import { DeclineRivalryUseCase } from './application/decline-rivalry.use-case';
 import { ResolveRivalryUseCase } from './application/resolve-rivalry.use-case';
 import { GetRivalriesUseCase } from './application/get-rivalries.use-case';
+import { FriendsModule } from '../friends/friends.module';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, FriendsModule], // Import FriendsModule to use FriendshipService
   controllers: [RivalriesController],
   providers: [
     GetRivalriesUseCase,

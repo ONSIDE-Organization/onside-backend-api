@@ -2,10 +2,14 @@
 // export class AcceptRivalryUseCase {}
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { FriendshipService } from '../../friends/friendship.service';
 
 @Injectable()
 export class AcceptRivalryUseCase {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly friendshipService: FriendshipService
+  ) {}
 
   async execute(userId: string, rivalryId: string) {
     const rivalry = await this.prisma.rivalry.findUnique({
@@ -38,9 +42,23 @@ export class AcceptRivalryUseCase {
       });
     }
 
-    return this.prisma.rivalry.update({
+    // return this.prisma.rivalry.update({
+    //   where: { id: rivalryId },
+    //   data: { status: 'ACTIVE' },
+    // });
+
+
+    
+    // 1. Accept the rivalry
+    const updated = await this.prisma.rivalry.update({
       where: { id: rivalryId },
       data: { status: 'ACTIVE' },
     });
+
+    // 2. Create the friendship (side effect, not in transaction because it's idempotent)
+    await this.friendshipService.createFriendship(rivalry.creatorId, rivalry.opponentId);
+
+    return updated;
+ 
   }
 }
