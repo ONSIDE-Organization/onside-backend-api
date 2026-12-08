@@ -67,6 +67,8 @@ model User {
   wonRivalries      Rivalry[]        @relation("RivalryWinner")
   ownedLeagues      League[]         @relation("LeagueOwner")
   leagueMemberships LeagueMember[]
+  friendshipsAsA    Friendship[]     @relation("FriendshipAsA")
+  friendshipsAsB    Friendship[]     @relation("FriendshipAsB")
 
   @@index([deletedAt])
   @@map("users")
@@ -201,4 +203,22 @@ model LeagueMember {
 
   @@unique([leagueId, userId])
   @@map("league_members")
+}
+
+// ── New Model: Friendship ────────────────────────────────────────
+// Design: Each row represents a single friendship between two users.
+// We store `userAId` and `userBId` in a canonical order (lexicographically)
+// so that (A,B) and (B,A) can never both exist.
+model Friendship {
+  id        String   @id @default(uuid()) @db.Uuid
+  userAId   String   @map("user_a_id") @db.Uuid
+  userBId   String   @map("user_b_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  userA User @relation("FriendshipAsA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB User @relation("FriendshipAsB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userBId]) // To query both sides quickly
+  @@map("friendships")
 }
