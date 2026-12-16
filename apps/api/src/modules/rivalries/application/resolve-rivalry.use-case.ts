@@ -5,64 +5,66 @@ import { UserPrediction } from '@prisma/client';
 
 @Injectable()
 export class ResolveRivalryUseCase {
-    private readonly logger = new Logger(ResolveRivalryUseCase.name);
+  private readonly logger = new Logger(ResolveRivalryUseCase.name);
 
-    constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
-    async execute(predictionId: string): Promise<void> {
-        const prediction = await this.prisma.prediction.findUnique({
-            where: { id: predictionId },
-        });
+  /**
+   * Resolve ALL rivalries attached to this prediction.
+   * A prediction can be shared by multiple rivalries (prediction-first flow),
+   * so we resolve each one independently.
+   */
+  async execute(predictionId: string): Promise<void> {
+    const prediction = await this.prisma.prediction.findUnique({
+      where: { id: predictionId },
+    });
 
-        if (!prediction) return;
+    if (!prediction) return;
 
-        const rivalry = await this.prisma.rivalry.findFirst({
-            where: { predictionId },
-        });
+    const rivalries = await this.prisma.rivalry.findMany({
+      where: {
+        predictionId,
+        status: { in: ['PENDING', 'ACTIVE'] }, // skip already-resolved
+      },
+    });
 
-        if (!rivalry) return;
-        if (rivalry.status === 'RESOLVED') return; // Idempotency guard
+    if (rivalries.length === 0) return;
 
-        // const picks = await this.prisma.userPrediction.findMany({
-        //   where: { predictionId },
-        // });
-        const picks: UserPrediction[] =
-            await this.prisma.userPrediction.findMany({
-                where: { predictionId },
-            });
+    // Fetch picks once for all rivalries on this prediction
+    const picks: UserPrediction[] = await this.prisma.userPrediction.findMany({
+      where: { predictionId },
+    });
 
-        const creatorPick = picks.find(
-            (p: UserPrediction) => p.userId === rivalry.creatorId,
-        );
+    for (const rivalry of rivalries) {
+      const creatorPick = picks.find((p) => p.userId === rivalry.creatorId);
+      const opponentPick = picks.find((p) => p.userId === rivalry.opponentId);
 
-        const opponentPick = picks.find(
-            (p: UserPrediction) => p.userId === rivalry.opponentId,
-        );
+      let winnerId: string | null = null;
 
-        // const creatorPick = picks.find((p) => p.userId === rivalry.creatorId);
-        // const opponentPick = picks.find((p) => p.userId === rivalry.opponentId);
+      if (creatorPick?.isCorrect && !opponentPick?.isCorrect) {
+        winnerId = rivalry.creatorId;
+      } else if (!creatorPick?.isCorrect && opponentPick?.isCorrect) {
+        winnerId = rivalry.opponentId;
+      }
+      // If both correct, both wrong, or either didn't pick → draw (winnerId = null)
 
-        let winnerId: string | null = null;
+      await this.prisma.rivalry.update({
+        where: { id: rivalry.id },
+        data: {
+          status: 'RESOLVED',
+          winnerId,
+          resolvedAt: new Date(),
+        },
+      });
 
-        if (creatorPick?.isCorrect && !opponentPick?.isCorrect) {
-            winnerId = rivalry.creatorId;
-        } else if (!creatorPick?.isCorrect && opponentPick?.isCorrect) {
-            winnerId = rivalry.opponentId;
-        }
-
-        await this.prisma.rivalry.update({
-            where: { id: rivalry.id },
-            data: {
-                status: 'RESOLVED',
-                winnerId,
-                resolvedAt: new Date(),
-            },
-        });
-
-        this.logger.log({
-            msg: 'rivalry-resolved',
-            rivalryId: rivalry.id,
-            winnerId,
-        });
+      this.logger.log({
+        msg: 'rivalry-resolved',
+        rivalryId: rivalry.id,
+        predictionId,
+        winnerId,
+        creatorPicked: !!creatorPick,
+        opponentPicked: !!opponentPick,
+      });
     }
+  }
 }

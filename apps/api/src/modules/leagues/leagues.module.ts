@@ -6,6 +6,7 @@ import { JoinLeagueUseCase } from './application/join-league.use-case';
 import { GetLeaderboardUseCase } from './application/get-leaderboard.use-case';
 import { GetMyLeaguesUseCase } from './application/get-my-leagues.use-case';
 import { GetLeagueMembersUseCase } from './application/get-league-members.use-case';
+import { CreateLeaguePredictionUseCase } from './application/create-league-prediction.use-case';
 
 @Module({
   imports: [PrismaModule],
@@ -15,7 +16,8 @@ import { GetLeagueMembersUseCase } from './application/get-league-members.use-ca
     JoinLeagueUseCase,
     GetLeaderboardUseCase,
     GetMyLeaguesUseCase,
-    GetLeagueMembersUseCase
+    GetLeagueMembersUseCase,
+    CreateLeaguePredictionUseCase,
   ],
 })
 export class LeaguesModule {}

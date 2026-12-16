@@ -11,6 +11,8 @@ import { createLeagueSchema, joinLeagueSchema } from './dto/league.dto';
 import type { CreateLeagueDto, JoinLeagueDto } from './dto/league.dto';
 import { GetMyLeaguesUseCase } from '../application/get-my-leagues.use-case';
 import { GetLeagueMembersUseCase } from '../application/get-league-members.use-case';
+import { CreateLeaguePredictionUseCase } from '../application/create-league-prediction.use-case';
+import { CreateLeaguePredictionDto, createLeaguePredictionSchema } from './dto/create-league-prediction.dto';
 
 @ApiTags('Leagues')
 @ApiBearerAuth('onside-jwt')
@@ -20,8 +22,9 @@ export class LeaguesController {
     private readonly createLeague: CreateLeagueUseCase,
     private readonly joinLeague: JoinLeagueUseCase,
     private readonly getLeaderboard: GetLeaderboardUseCase,
-    private readonly getMyLeagues: GetMyLeaguesUseCase, 
-    private readonly getLeagueMembers: GetLeagueMembersUseCase
+    private readonly getMyLeagues: GetMyLeaguesUseCase,
+    private readonly getLeagueMembers: GetLeagueMembersUseCase,
+    private readonly createLeaguePrediction: CreateLeaguePredictionUseCase,
   ) { }
 
 
@@ -103,9 +106,37 @@ export class LeaguesController {
   @Get(':id/members')
   @ApiOperation({ summary: 'Get league members and their active picks' })
   async members(
-    @CurrentUser() user: AuthUser, 
+    @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string
   ) {
     return this.getLeagueMembers.execute(user.id, id); // <-- DELEGATE
   }
+
+  @Post(':leagueId/predictions')
+  @ApiOperation({ summary: 'Add a prediction to a league' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['matchweekId', 'category', 'question', 'options', 'deadline', 'resolutionType'],
+      properties: {
+        matchweekId: { type: 'string', format: 'uuid' },
+        category: { type: 'string', enum: ['TEAMS', 'GOALSCORERS', 'ASSISTS', 'MATCHWEEK', 'MANAGERS'] },
+        question: { type: 'string', example: 'Who wins the Premier League?' },
+        options: { type: 'array', items: { type: 'string' }, example: ['Arsenal', 'Liverpool', 'Man City'] },
+        pointsValue: { type: 'number', default: 10 },
+        deadline: { type: 'string', format: 'date-time' },
+        resolutionType: { type: 'string', enum: ['AUTO_FIXTURE_RESULT', 'AUTO_PLAYER_STAT', 'AUTO_TEAM_STAT', 'MANUAL'] },
+        resolutionConfig: { type: 'object', nullable: true },
+      },
+    },
+  })
+  async addPrediction(
+    @CurrentUser() user: AuthUser,
+    @Param('leagueId', ParseUUIDPipe) leagueId: string,
+    @Body(new ZodValidationPipe(createLeaguePredictionSchema))
+    dto: Omit<CreateLeaguePredictionDto, 'leagueId'>,
+  ) {
+    return this.createLeaguePrediction.execute(user.id, { ...dto, leagueId });
+  }
+
 }

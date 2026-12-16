@@ -51,19 +51,52 @@ export class PredictionsController {
 
   @Get('me/:matchweekId')
   @ApiOperation({ summary: 'Get my submitted predictions for a specific matchweek' })
+  // async getMyPredictions(
+  //   @CurrentUser() user: AuthUser,
+  //   @Param('matchweekId', ParseUUIDPipe) matchweekId: string,
+  // ) {
+  //   return this.prisma.userPrediction.findMany({
+  //     where: { userId: user.id, prediction: { matchweekId } },
+  //     include: {
+  //       prediction: {
+  //         select: { id: true, question: true, category: true, options: true, deadline: true, status: true },
+  //       },
+  //     },
+  //   });
+  // }
   async getMyPredictions(
-    @CurrentUser() user: AuthUser,
-    @Param('matchweekId', ParseUUIDPipe) matchweekId: string,
-  ) {
-    return this.prisma.userPrediction.findMany({
-      where: { userId: user.id, prediction: { matchweekId } },
-      include: {
-        prediction: {
-          select: { id: true, question: true, category: true, options: true, deadline: true, status: true },
+  @CurrentUser() user: AuthUser,
+  @Param('matchweekId', ParseUUIDPipe) matchweekId: string,
+) {
+  return this.prisma.userPrediction.findMany({
+    where: { userId: user.id, prediction: { matchweekId } },
+    include: {
+      prediction: {
+        select: {
+          id: true,
+          question: true,
+          category: true,
+          options: true,
+          deadline: true,
+          status: true,
+          pointsValue: true,
+          // Scope context — one of these will be non-null
+          league: { select: { id: true, name: true } },
+          rivalries: {
+            select: {
+              id: true,
+              status: true,
+              creatorId: true,
+              opponentId: true,
+              creator: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+              opponent: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+            },
+          },
         },
       },
-    });
-  }
+    },
+  });
+}
 
   @Get('results/:matchweekId')
   @ApiOperation({ summary: 'Get scored results after matches end' })
