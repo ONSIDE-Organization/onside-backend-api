@@ -116,6 +116,7 @@ model Prediction {
   id               String             @id @default(uuid()) @db.Uuid
   matchweekId      String             @map("matchweek_id") @db.Uuid
   matchId          String?            @map("match_id") @db.Uuid // null for season-long predictions
+  leagueId         String?            @map("league_id") @db.Uuid // ← NEW
   category         PredictionCategory
   question         String // "Who wins the Premier League?"
   options          Json // ["Arsenal", "Liverpool", "Man City"] or ["Arsenal", "Liverpool"]
@@ -132,6 +133,7 @@ model Prediction {
   match     Match?           @relation(fields: [matchId], references: [id])
   userPicks UserPrediction[]
   rivalries Rivalry[]
+  league    League?          @relation(fields: [leagueId], references: [id])
 
   @@index([matchweekId, status])
   @@index([deadline])
@@ -185,8 +187,9 @@ model League {
   isPaid     Boolean  @default(false) @map("is_paid")
   createdAt  DateTime @default(now()) @map("created_at")
 
-  owner   User           @relation("LeagueOwner", fields: [ownerId], references: [id])
-  members LeagueMember[]
+  owner       User           @relation("LeagueOwner", fields: [ownerId], references: [id])
+  members     LeagueMember[]
+  predictions Prediction[] // ← NEW
 
   @@map("leagues")
 }

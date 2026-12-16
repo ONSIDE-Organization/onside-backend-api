@@ -1,15 +1,21 @@
-// apps/api/prisma/seed.ts
-import { PrismaClient, MatchweekStatus, MatchStatus, PredictionStatus } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-// Utility to get a date offset from today
-const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+const daysFromNow = (days: number) =>
+  new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+const simulateResult = () => {
+  const home = Math.floor(Math.random() * 4);
+  const away = Math.floor(Math.random() * 3);
+  const result = home > away ? 'HOME' : home < away ? 'AWAY' : 'DRAW';
+  return { home, away, result };
+};
 
 async function main() {
   console.log('🌱 Starting database seeding...');
 
-  // ── 1. Clean existing data ─────────────────────────────────────
+  // ── 1. Clean ─────────────────────────────────────────────────
   console.log('🧹 Cleaning existing data...');
   await prisma.userPrediction.deleteMany();
   await prisma.rivalry.deleteMany();
@@ -18,9 +24,10 @@ async function main() {
   await prisma.matchweek.deleteMany();
   await prisma.leagueMember.deleteMany();
   await prisma.league.deleteMany();
+  await prisma.friendship.deleteMany();
   await prisma.user.deleteMany();
 
-  // ── 2. Create Users ────────────────────────────────────────────
+  // ── 2. Users ─────────────────────────────────────────────────
   console.log('👤 Creating users...');
   const [goziem, alex, sarah] = await Promise.all([
     prisma.user.create({
@@ -52,93 +59,99 @@ async function main() {
     }),
   ]);
 
-  // ── 3. Create League ───────────────────────────────────────────
+  // ── 3. Friendship (Goziem ↔ Alex) ────────────────────────────
+  console.log('🤝 Creating friendships...');
+  const [friendA, friendB] = [goziem.id, alex.id].sort();
+  await prisma.friendship.create({ data: { userAId: friendA, userBId: friendB } });
+
+  // ── 4. League ────────────────────────────────────────────────
   console.log('🏆 Creating league...');
-  await prisma.league.create({
+  const league = await prisma.league.create({
     data: {
       ownerId: goziem.id,
       name: 'The Lads',
       inviteCode: 'ABC123',
       type: 'PRIVATE',
       members: {
-        create: [
-          { userId: goziem.id },
-          { userId: alex.id },
-          { userId: sarah.id },
-        ],
+        create: [{ userId: goziem.id }, { userId: alex.id }, { userId: sarah.id }],
       },
     },
   });
 
-  // ── 4. Fixture Data Template ───────────────────────────────────
-  // We'll rotate through these fixtures for each week
+  // ── 5. Fixtures ──────────────────────────────────────────────
   const fixtureTemplates = [
     { home: 'Arsenal', away: 'Chelsea' },
     { home: 'Liverpool', away: 'Man City' },
     { home: 'Man United', away: 'Tottenham' },
     { home: 'Newcastle', away: 'Aston Villa' },
     { home: 'Brighton', away: 'West Ham' },
+    { home: 'Everton', away: 'Fulham' },
+    { home: 'Crystal Palace', away: 'Brentford' },
+    { home: 'Wolves', away: 'Nottingham Forest' },
   ];
 
   let externalIdCounter = 1000;
+  const matchweekIds: string[] = [];
 
-  // ── 5. Generate Matchweeks 1 to 13 ─────────────────────────────
-  for (let week = 1; week <= 13; week++) {
-    const isPast = week <= 10;
-    const isActive = week === 11;
-    
-    // Determine timing based on the week
-    // Past weeks: offset by negative days
-    // Active week: deadline is 7 days from now
-    // Future weeks: offset by positive days
-    const weekOffset = week - 11; 
-    const kickoffDate = daysFromNow(weekOffset * 7 + 1); // Matches occur 1 day after deadline logic
-    const deadlineDate = isActive 
-      ? daysFromNow(7) 
-      : daysFromNow(weekOffset * 7);
+  // ── 6. Matchweeks 1–6 ────────────────────────────────────────
+  for (let week = 1; week <= 6; week++) {
+    const isPast = week <= 4;
+    const isActive = week === 5;
 
-    console.log(`📅 Creating Matchweek ${week} (${isPast ? 'FINISHED' : isActive ? 'ACTIVE' : 'UPCOMING'})...`);
+    let deadlineDate: Date;
+    let kickoffDate: Date;
+
+    if (isPast) {
+      const weeksAgo = 5 - week;
+      deadlineDate = daysFromNow(-weeksAgo * 7);
+      kickoffDate = daysFromNow(-weeksAgo * 7 + 1);
+    } else if (isActive) {
+      deadlineDate = daysFromNow(7);
+      kickoffDate = daysFromNow(8);
+    } else {
+      deadlineDate = daysFromNow(14);
+      kickoffDate = daysFromNow(15);
+    }
+
+    console.log(`📅 Week ${week} (${isPast ? 'FINISHED' : isActive ? 'ACTIVE' : 'UPCOMING'})`);
 
     const matchweek = await prisma.matchweek.create({
       data: {
         season: '2024/25',
         weekNumber: week,
         deadline: deadlineDate,
-        status: isPast ? 'FINISHED' : isActive ? 'UPCOMING' : 'UPCOMING',
+        status: isPast ? 'FINISHED' : 'UPCOMING',
       },
     });
+    matchweekIds.push(matchweek.id);
 
-    // Create 3 matches per week
+    // 3 matches per week
     for (let i = 0; i < 3; i++) {
-      const template = fixtureTemplates[(week + i) % fixtureTemplates.length];
-      const matchExternalId = externalIdCounter++;
-      
-      // Past matches get simulated results
-      let homeScore = null;
-      let awayScore = null;
-      let result = null;
-      
-      if (isPast) {
-        homeScore = Math.floor(Math.random() * 4); // 0-3 goals
-        awayScore = Math.floor(Math.random() * 3); // 0-2 goals
-        result = homeScore > awayScore ? 'HOME' : homeScore < awayScore ? 'AWAY' : 'DRAW';
-      }
+      const template = fixtureTemplates[(week * 3 + i) % fixtureTemplates.length];
+      const sim = isPast ? simulateResult() : null;
 
       const match = await prisma.match.create({
         data: {
           matchweekId: matchweek.id,
-          externalId: matchExternalId,
+          externalId: externalIdCounter++,
           homeTeam: template.home,
           awayTeam: template.away,
           kickoff: kickoffDate,
           status: isPast ? 'FINISHED' : 'UPCOMING',
-          homeScore,
-          awayScore,
-          result,
+          homeScore: sim?.home ?? null,
+          awayScore: sim?.away ?? null,
+          result: sim?.result ?? null,
         },
       });
 
-      // Create the prediction for this match
+      const correctOption = isPast
+        ? sim!.result === 'HOME'
+          ? match.homeTeam
+          : sim!.result === 'AWAY'
+          ? match.awayTeam
+          : 'Draw'
+        : null;
+
       const prediction = await prisma.prediction.create({
         data: {
           matchweekId: matchweek.id,
@@ -148,7 +161,7 @@ async function main() {
           options: [match.homeTeam, 'Draw', match.awayTeam],
           resolutionType: 'AUTO_FIXTURE_RESULT',
           status: isPast ? 'RESOLVED' : 'OPEN',
-          correctOption: isPast ? (result === 'HOME' ? match.homeTeam : result === 'AWAY' ? match.awayTeam : 'Draw') : null,
+          correctOption,
           pointsValue: 10,
           deadline: deadlineDate,
           resolutionConfig: {
@@ -161,60 +174,74 @@ async function main() {
         },
       });
 
-      // Generate user picks for this prediction
-      const picks = [
-        { user: goziem, option: [match.homeTeam, 'Draw', match.awayTeam][Math.floor(Math.random() * 3)] },
-        { user: alex, option: [match.homeTeam, 'Draw', match.awayTeam][Math.floor(Math.random() * 3)] },
-        { user: sarah, option: [match.homeTeam, 'Draw', match.awayTeam][Math.floor(Math.random() * 3)] },
-      ];
+      // picks: past = all, active = ~60%, future = none
+      const shouldPick = (username: string) => {
+        if (isPast) return true;
+        if (isActive) return Math.random() > 0.4;
+        return false;
+      };
 
-      for (const pick of picks) {
-        // If the week is in the future, don't add user picks yet
-        if (!isPast && !isActive) continue;
-        
-        // For the active week, let's leave some predictions empty so the frontend shows "pending"
-        if (isActive && Math.random() > 0.5) continue;
+      for (const user of [goziem, alex, sarah]) {
+        if (!shouldPick(user.username)) continue;
 
-        const isCorrect = isPast ? pick.option === prediction.correctOption : null;
-        
+        const option = [match.homeTeam, 'Draw', match.awayTeam][Math.floor(Math.random() * 3)];
+        const isCorrect = isPast ? option === correctOption : null;
+
         await prisma.userPrediction.create({
           data: {
             predictionId: prediction.id,
-            userId: pick.user.id,
-            selectedOption: pick.option,
+            userId: user.id,
+            selectedOption: option,
             isCorrect,
-            pointsAwarded: isCorrect ? 10 : isPast ? 0 : null,
+            pointsAwarded: isPast ? (isCorrect ? 10 : 0) : null,
           },
         });
       }
     }
   }
 
-  // ── 6. Create a Season-Long Prediction (Active Week) ───────────
-  console.log('🔮 Creating season-long prediction...');
-  const activeMatchweek = await prisma.matchweek.findFirst({
-    where: { weekNumber: 11 }
-  });
+  // ── 7. League-Scoped Predictions (M2 feature) ────────────────
+  console.log('🏟️  Creating league-scoped predictions...');
+  const activeWeekId = matchweekIds[4]; // Week 5
+  const futureWeekId = matchweekIds[5]; // Week 6
 
+  // League prediction on the active week (2+ options)
   await prisma.prediction.create({
     data: {
-      matchweekId: activeMatchweek!.id,
+      matchweekId: activeWeekId,
+      leagueId: league.id,
       category: 'TEAMS',
       question: 'Who wins the Premier League this season?',
       options: ['Arsenal', 'Liverpool', 'Man City', 'Other'],
       resolutionType: 'MANUAL',
       status: 'OPEN',
-      deadline: daysFromNow(30),
+      pointsValue: 20,
+      deadline: daysFromNow(7),
     },
   });
 
-  // ── 7. Create Rivalries ────────────────────────────────────────
-  console.log('🤼 Creating rivalries...');
-  
-  // Rivalry 1: PENDING (Active Week)
-  const rivalryPrediction1 = await prisma.prediction.create({
+  // League prediction on the future week
+  await prisma.prediction.create({
     data: {
-      matchweekId: activeMatchweek!.id,
+      matchweekId: futureWeekId,
+      leagueId: league.id,
+      category: 'GOALSCORERS',
+      question: 'Top scorer in the next gameweek?',
+      options: ['Haaland', 'Salah', 'Isak', 'Watkins', 'Other'],
+      resolutionType: 'MANUAL',
+      status: 'OPEN',
+      pointsValue: 15,
+      deadline: daysFromNow(14),
+    },
+  });
+
+  // ── 8. Rivalries ─────────────────────────────────────────────
+  console.log('🤼 Creating rivalries...');
+
+  // PENDING (Week 5)
+  const pendingPrediction = await prisma.prediction.create({
+    data: {
+      matchweekId: activeWeekId,
       category: 'GOALSCORERS',
       question: 'Will Haaland score this weekend?',
       options: ['Yes', 'No'],
@@ -228,7 +255,7 @@ async function main() {
     data: {
       creatorId: goziem.id,
       opponentId: alex.id,
-      predictionId: rivalryPrediction1.id,
+      predictionId: pendingPrediction.id,
       status: 'PENDING',
     },
   });
@@ -236,44 +263,71 @@ async function main() {
   await prisma.userPrediction.create({
     data: {
       userId: goziem.id,
-      predictionId: rivalryPrediction1.id,
+      predictionId: pendingPrediction.id,
       selectedOption: 'Yes',
     },
   });
 
-  // Rivalry 2: RESOLVED (Past Week)
-  const resolvedMatchweek = await prisma.matchweek.findFirst({ where: { weekNumber: 9 } });
-  const resolvedMatch = await prisma.match.findFirst({ where: { matchweekId: resolvedMatchweek!.id } });
-  const resolvedPrediction = await prisma.prediction.findFirst({ where: { matchId: resolvedMatch!.id } });
-
-  const resolvedRivalry = await prisma.rivalry.create({
+  // ACTIVE (Week 4)
+  const activePrediction = await prisma.prediction.create({
     data: {
-      creatorId: sarah.id,
-      opponentId: goziem.id,
-      predictionId: resolvedPrediction!.id,
-      status: 'RESOLVED',
-      resolvedAt: daysFromNow(-10),
+      matchweekId: matchweekIds[3],
+      category: 'TEAMS',
+      question: 'Will Arsenal finish in the top 4?',
+      options: ['Yes', 'No'],
+      resolutionType: 'MANUAL',
+      status: 'LOCKED',
+      deadline: daysFromNow(-3),
     },
   });
 
-  // Make Goziem win this rivalry
-  const goziemPick = await prisma.userPrediction.findFirst({
-    where: { predictionId: resolvedPrediction!.id, userId: goziem.id }
+  await prisma.rivalry.create({
+    data: {
+      creatorId: alex.id,
+      opponentId: sarah.id,
+      predictionId: activePrediction.id,
+      status: 'ACTIVE',
+    },
   });
-  
-  if (goziemPick?.isCorrect) {
-    await prisma.rivalry.update({
-      where: { id: resolvedRivalry.id },
-      data: { winnerId: goziem.id }
+
+  await prisma.userPrediction.createMany({
+    data: [
+      { userId: alex.id, predictionId: activePrediction.id, selectedOption: 'Yes' },
+      { userId: sarah.id, predictionId: activePrediction.id, selectedOption: 'No' },
+    ],
+  });
+
+  // RESOLVED (Week 2)
+  const resolvedPrediction = await prisma.prediction.findFirst({
+    where: { matchweekId: matchweekIds[1], category: 'MATCHWEEK' },
+  });
+
+  if (resolvedPrediction) {
+    const goziemPick = await prisma.userPrediction.findFirst({
+      where: { predictionId: resolvedPrediction.id, userId: goziem.id },
     });
-  } else if (resolvedRivalry) {
-    await prisma.rivalry.update({
-      where: { id: resolvedRivalry.id },
-      data: { winnerId: sarah.id }
-    });
+
+    if (goziemPick) {
+      await prisma.rivalry.create({
+        data: {
+          creatorId: sarah.id,
+          opponentId: goziem.id,
+          predictionId: resolvedPrediction.id,
+          status: 'RESOLVED',
+          winnerId: goziemPick.isCorrect ? goziem.id : sarah.id,
+          resolvedAt: daysFromNow(-14),
+        },
+      });
+    }
   }
 
   console.log('✅ Seeding complete!');
+  console.log(`   - 6 matchweeks (4 past, 1 active, 1 future)`);
+  console.log(`   - ${externalIdCounter - 1000} matches + match predictions`);
+  console.log(`   - 2 league-scoped predictions`);
+  console.log(`   - 3 rivalries (PENDING, ACTIVE, RESOLVED)`);
+  console.log(`   - 1 league (The Lads, invite ABC123) with 3 members`);
+  console.log(`   - 1 friendship (Goziem ↔ Alex)`);
 }
 
 main()
