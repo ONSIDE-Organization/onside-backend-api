@@ -27,6 +27,7 @@ import { CheckUsernameUseCase } from '../application/check-username.use-case';
 import { loginSchema, registerSchema, checkUsernameSchema } from './dto/auth.dto';
 import type { LoginDto, RegisterDto, CheckUsernameDto } from './dto/auth.dto';
 import { LogoutUseCase } from '../application/logout.use-case';
+import { GetMeUseCase } from '../../users/application/get-me.use-case';
 
 @ApiTags('Auth')
 @Controller({ path: 'auth', version: '1' })
@@ -35,7 +36,8 @@ export class AuthController {
     private readonly login: LoginUseCase,
     private readonly register: RegisterUseCase,
     private readonly checkUsername: CheckUsernameUseCase,
-    private readonly logoutUseCase: LogoutUseCase
+    private readonly logoutUseCase: LogoutUseCase,
+    private readonly getMeUseCase: GetMeUseCase,
   ) { }
 
   @Public()
@@ -136,6 +138,6 @@ export class AuthController {
   })
   @ApiResponse({ status: 401, description: 'Unauthorized.' })
   getMe(@CurrentUser() user: AuthUser) {
-    return user;
+    return this.getMeUseCase.execute(user.id);
   }
 }

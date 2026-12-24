@@ -28,6 +28,12 @@ export const envSchema = z.object({
     .refine((v) => v.startsWith('postgres://') || v.startsWith('postgresql://'), {
       message: 'DATABASE_URL must be a postgres:// or postgresql:// URL',
     }),
+  DIRECT_URL: z
+    .string()
+    .url()
+    .refine((v) => v.startsWith('postgres://') || v.startsWith('postgresql://'), {
+      message: 'DIRECT_URL must be a postgres:// or postgresql:// URL',
+    }),
 
   // ── Firebase Admin SDK ──────────────────────────────────────────
   FIREBASE_PROJECT_ID: z.string().min(1),
@@ -67,8 +73,8 @@ export const envSchema = z.object({
   SENTRY_RELEASE: z.string().optional(),
 
   // ── Phase 2+ (validated when present, boot doesn't require them) ─
-  SPORTS_API_KEY: z.string().optional(),
- SPORTS_API_BASE_URL: z.string().url().default('https://sports.bzzoiro.com/api/v2'),
+  SPORTS_API_KEY: z.string().min(1, 'SPORTS_API_KEY is required'),
+  SPORTS_API_BASE_URL: z.string().url().default('https://sports.bzzoiro.com/api/v2'),
   REDIS_URL: z
     .string()
     .url()

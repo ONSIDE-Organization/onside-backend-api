@@ -1,8 +1,11 @@
 import {
   Injectable, Logger, ForbiddenException, NotFoundException, BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { CreateLeaguePredictionDto } from '../api/dto/create-league-prediction.dto';
+import { writePredictionOptions } from '../../predictions/create-prediction-options';
+import { toPredictionView } from '../../predictions/prediction-view';
 
 @Injectable()
 export class CreateLeaguePredictionUseCase {
@@ -10,8 +13,7 @@ export class CreateLeaguePredictionUseCase {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async execute(userId: string, dto: CreateLeaguePredictionDto) {
-    // 1. Verify league exists + caller is a member
+  async execute(userId: string, dto: CreateLeaguePredictionDto & { leagueId: string }) {
     const membership = await this.prisma.leagueMember.findUnique({
       where: { leagueId_userId: { leagueId: dto.leagueId, userId } },
     });
@@ -23,7 +25,6 @@ export class CreateLeaguePredictionUseCase {
       });
     }
 
-    // 2. Verify matchweek exists
     const matchweek = await this.prisma.matchweek.findUnique({
       where: { id: dto.matchweekId },
     });
@@ -35,7 +36,6 @@ export class CreateLeaguePredictionUseCase {
       });
     }
 
-    // 3. Deadline must be in the future and before matchweek deadline
     const deadline = new Date(dto.deadline);
     if (deadline <= new Date()) {
       throw new BadRequestException({
@@ -52,7 +52,6 @@ export class CreateLeaguePredictionUseCase {
       });
     }
 
-    // 4. Dedupe options
     const uniqueOptions = Array.from(new Set(dto.options.map((o) => o.trim())));
     if (uniqueOptions.length !== dto.options.length) {
       throw new BadRequestException({
@@ -62,23 +61,34 @@ export class CreateLeaguePredictionUseCase {
       });
     }
 
-    // 5. Create the league-scoped prediction
-    const prediction = await this.prisma.prediction.create({
-      data: {
-        matchweekId: dto.matchweekId,
-        leagueId: dto.leagueId,
-        category: dto.category,
-        question: dto.question,
-        options: uniqueOptions,
-        resolutionType: dto.resolutionType,
-       // resolutionConfig: dto.resolutionConfig ?? undefined,
-        pointsValue: dto.pointsValue,
-        deadline,
-      },
-      include: {
-        league: { select: { id: true, name: true } },
-        matchweek: { select: { id: true, weekNumber: true, season: true } },
-      },
+    const prediction = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.prediction.create({
+        data: {
+          matchweekId: dto.matchweekId,
+          leagueId: dto.leagueId,
+          scope: 'PRIVATE_LEAGUE',
+          category: dto.category,
+          question: dto.question,
+          options: uniqueOptions,
+          resolutionType: dto.resolutionType,
+          resolutionConfig: (dto.resolutionConfig as Prisma.InputJsonValue | undefined) ?? undefined,
+          pointsValue: dto.pointsValue,
+          deadline,
+        },
+      });
+      await writePredictionOptions(
+        tx,
+        created.id,
+        uniqueOptions.map((label) => ({ label })),
+      );
+      return tx.prediction.findUniqueOrThrow({
+        where: { id: created.id },
+        include: {
+          optionRows: { orderBy: { sortOrder: 'asc' } },
+          league: { select: { id: true, name: true } },
+          matchweek: { select: { id: true, weekNumber: true, season: true } },
+        },
+      });
     });
 
     this.logger.log({
@@ -88,6 +98,10 @@ export class CreateLeaguePredictionUseCase {
       createdBy: userId,
     });
 
-    return prediction;
+    return {
+      ...toPredictionView(prediction),
+      league: prediction.league,
+      matchweek: prediction.matchweek,
+    };
   }
 }

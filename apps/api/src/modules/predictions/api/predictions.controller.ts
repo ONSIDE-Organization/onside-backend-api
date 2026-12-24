@@ -34,7 +34,7 @@ export class PredictionsController {
             type: 'object',
             properties: {
               predictionId: { type: 'string', format: 'uuid' },
-              selectedOption: { type: 'string', example: 'Arsenal' },
+              selectedOptionId: { type: 'string', format: 'uuid' },
             },
           },
         },
@@ -80,6 +80,10 @@ export class PredictionsController {
           deadline: true,
           status: true,
           pointsValue: true,
+          optionRows: {
+            orderBy: { sortOrder: 'asc' },
+            select: { id: true, label: true, key: true, clubId: true, playerId: true, sortOrder: true },
+          },
           // Scope context — one of these will be non-null
           league: { select: { id: true, name: true } },
           rivalries: {

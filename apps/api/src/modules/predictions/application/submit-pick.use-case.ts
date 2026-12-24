@@ -1,75 +1,3 @@
-// import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-// import { PrismaService } from '../../../infra/prisma/prisma.service';
-// import { SubmitPicksDto } from '../api/dto/submit-pick.dto';
-
-// @Injectable()
-// export class SubmitPicksUseCase {
-//   constructor(private readonly prisma: PrismaService) {}
-
-//   async execute(userId: string, dto: SubmitPicksDto) {
-//     const matchweek = await this.prisma.matchweek.findUnique({
-//       where: { id: dto.matchweekId },
-//     });
-
-//     if (!matchweek) {
-//       throw new NotFoundException({ status: 404, code: 'MATCHWEEK_NOT_FOUND', message: 'Matchweek not found' });
-//     }
-
-//     // 1. Validate deadline
-//     if (new Date() > matchweek.deadline) {
-//       throw new BadRequestException({
-//         status: 400,
-//         code: 'MATCHWEEK_LOCKED',
-//         message: 'This matchweek is locked. The deadline has passed.',
-//       });
-//     }
-
-//     // 2. Validate all predictions exist and options are valid
-//     const predictionIds = dto.picks.map((p: SubmitPicksDto['picks'][number]) => p.predictionId);
-//     const predictions = await this.prisma.prediction.findMany({
-//       where: { id: { in: predictionIds }, matchweekId: dto.matchweekId },
-//     });
-
-//     if (predictions.length !== predictionIds.length) {
-//       throw new BadRequestException({
-//         status: 400,
-//         code: 'INVALID_PREDICTIONS',
-//         message: 'One or more predictions are invalid or do not belong to this matchweek.',
-//       });
-//     }
-
-//     for (const pick of dto.picks) {
-//       const prediction = predictions.find((p: (typeof predictions)[number]) => p.id === pick.predictionId)!;
-//       const options = prediction.options as string[];
-//       if (!options.includes(pick.selectedOption)) {
-//         throw new BadRequestException({
-//           status: 400,
-//           code: 'INVALID_OPTION',
-//           message: `Invalid option for prediction ${prediction.id}.`,
-//         });
-//       }
-//     }
-
-//     // 3. Upsert all picks in a transaction
-//     const results = await this.prisma.$transaction(
-//       dto.picks.map((pick: SubmitPicksDto['picks'][number]) =>
-//         this.prisma.userPrediction.upsert({
-//           where: {
-//             predictionId_userId: { predictionId: pick.predictionId, userId },
-//           },
-//           update: { selectedOption: pick.selectedOption, submittedAt: new Date() },
-//           create: {
-//             predictionId: pick.predictionId,
-//             userId,
-//             selectedOption: pick.selectedOption,
-//           },
-//         })
-//       )
-//     );
-
-//     return { success: true, submittedCount: results.length };
-//   }
-// }
 import {
   Injectable,
   BadRequestException,
@@ -87,7 +15,6 @@ export class SubmitPicksUseCase {
   constructor(private readonly prisma: PrismaService) {}
 
   async execute(userId: string, dto: SubmitPicksDto) {
-    // ── 1. Matchweek must exist ────────────────────────────────────
     const matchweek = await this.prisma.matchweek.findUnique({
       where: { id: dto.matchweekId },
     });
@@ -100,7 +27,6 @@ export class SubmitPicksUseCase {
       });
     }
 
-    // ── 2. Matchweek-level deadline guard ──────────────────────────
     if (new Date() > matchweek.deadline) {
       throw new BadRequestException({
         status: 400,
@@ -109,9 +35,14 @@ export class SubmitPicksUseCase {
       });
     }
 
-    // ── 3. Fetch predictions + their rivalry links ─────────────────
-    // Note: schema uses `rivalries Rivalry[]` (plural), NOT `rivalry`.
     const predictionIds = dto.picks.map((p) => p.predictionId);
+    if (new Set(predictionIds).size !== predictionIds.length) {
+      throw new BadRequestException({
+        status: 400,
+        code: 'DUPLICATE_PREDICTION',
+        message: 'Each prediction can only be submitted once in a request.',
+      });
+    }
 
     const predictions = await this.prisma.prediction.findMany({
       where: {
@@ -119,6 +50,7 @@ export class SubmitPicksUseCase {
         matchweekId: dto.matchweekId,
       },
       include: {
+        optionRows: true,
         rivalries: {
           select: { id: true, creatorId: true, opponentId: true, status: true },
         },
@@ -134,11 +66,9 @@ export class SubmitPicksUseCase {
       });
     }
 
-    // ── 4. Per-prediction business-rule checks ────────────────────
     for (const prediction of predictions) {
       const now = new Date();
 
-      // 4a. Must be OPEN
       if (prediction.status !== 'OPEN') {
         throw new BadRequestException({
           status: 400,
@@ -147,7 +77,6 @@ export class SubmitPicksUseCase {
         });
       }
 
-      // 4b. Per-prediction deadline
       if (now > prediction.deadline) {
         throw new BadRequestException({
           status: 400,
@@ -156,7 +85,6 @@ export class SubmitPicksUseCase {
         });
       }
 
-      // 4c. League-scoped predictions require league membership
       if (prediction.leagueId) {
         const membership = await this.prisma.leagueMember.findUnique({
           where: {
@@ -175,15 +103,11 @@ export class SubmitPicksUseCase {
         }
       }
 
-      // 4d. Rivalry predictions: only participants can pick
-      //     A prediction may have multiple rivalries attached (schema: Rivalry[]).
-      //     If ANY active/pending rivalry exists for this prediction,
-      //     the user must be a participant in at least one of them.
       const activeRivalries = prediction.rivalries.filter(
         (r) => r.status === 'PENDING' || r.status === 'ACTIVE',
       );
 
-      if (activeRivalries.length > 0) {
+      if (prediction.scope === 'RIVALRY' || activeRivalries.length > 0) {
         const isParticipant = activeRivalries.some(
           (r) => r.creatorId === userId || r.opponentId === userId,
         );
@@ -199,26 +123,28 @@ export class SubmitPicksUseCase {
       }
     }
 
-    // ── 5. Validate selected options ──────────────────────────────
-    for (const pick of dto.picks) {
-      const prediction = predictions.find((p) => p.id === pick.predictionId)!;
-      const options = prediction.options as string[];
+    const optionByPrediction = new Map(
+      predictions.map((prediction) => [
+        prediction.id,
+        new Map(prediction.optionRows.map((option) => [option.id, option])),
+      ]),
+    );
 
-      if (!options.includes(pick.selectedOption)) {
+    for (const pick of dto.picks) {
+      const options = optionByPrediction.get(pick.predictionId);
+      if (!options?.has(pick.selectedOptionId)) {
         throw new BadRequestException({
           status: 400,
           code: 'INVALID_OPTION',
-          message:
-            `"${pick.selectedOption}" is not a valid option for "${prediction.question}". ` +
-            `Valid options: ${options.join(', ')}.`,
+          message: `Selected option does not belong to prediction ${pick.predictionId}.`,
         });
       }
     }
 
-    // ── 6. Upsert all picks atomically ────────────────────────────
     const results = await this.prisma.$transaction(
-      dto.picks.map((pick) =>
-        this.prisma.userPrediction.upsert({
+      dto.picks.map((pick) => {
+        const option = optionByPrediction.get(pick.predictionId)!.get(pick.selectedOptionId)!;
+        return this.prisma.userPrediction.upsert({
           where: {
             predictionId_userId: {
               predictionId: pick.predictionId,
@@ -226,19 +152,20 @@ export class SubmitPicksUseCase {
             },
           },
           update: {
-            selectedOption: pick.selectedOption,
+            selectedOption: option.label,
+            selectedOptionId: option.id,
             submittedAt: new Date(),
           },
           create: {
             predictionId: pick.predictionId,
             userId,
-            selectedOption: pick.selectedOption,
+            selectedOption: option.label,
+            selectedOptionId: option.id,
           },
-        }),
-      ),
+        });
+      }),
     );
 
-    // ── 7. Observability ──────────────────────────────────────────
     this.logger.log({
       msg: 'picks-submitted',
       userId,

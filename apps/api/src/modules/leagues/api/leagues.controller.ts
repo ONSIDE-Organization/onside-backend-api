@@ -13,6 +13,11 @@ import { GetMyLeaguesUseCase } from '../application/get-my-leagues.use-case';
 import { GetLeagueMembersUseCase } from '../application/get-league-members.use-case';
 import { CreateLeaguePredictionUseCase } from '../application/create-league-prediction.use-case';
 import { CreateLeaguePredictionDto, createLeaguePredictionSchema } from './dto/create-league-prediction.dto';
+import { ResolveLeaguePredictionUseCase } from '../application/resolve-league-prediction.use-case';
+import {
+  ResolveLeaguePredictionDto,
+  resolveLeaguePredictionSchema,
+} from './dto/resolve-league-prediction.dto';
 
 @ApiTags('Leagues')
 @ApiBearerAuth('onside-jwt')
@@ -25,6 +30,7 @@ export class LeaguesController {
     private readonly getMyLeagues: GetMyLeaguesUseCase,
     private readonly getLeagueMembers: GetLeagueMembersUseCase,
     private readonly createLeaguePrediction: CreateLeaguePredictionUseCase,
+    private readonly resolveLeaguePrediction: ResolveLeaguePredictionUseCase,
   ) { }
 
 
@@ -94,7 +100,7 @@ export class LeaguesController {
     @Param('leagueId', ParseUUIDPipe) leagueId: string,
     @Query('matchweekId') matchweekId?: string,
   ) {
-    return this.getLeaderboard.execute(leagueId, matchweekId);
+    return this.getLeaderboard.execute(user.id, leagueId, matchweekId);
   }
 
   // @Get(':id/members')
@@ -137,6 +143,23 @@ export class LeaguesController {
     dto: Omit<CreateLeaguePredictionDto, 'leagueId'>,
   ) {
     return this.createLeaguePrediction.execute(user.id, { ...dto, leagueId });
+  }
+
+  @Post(':leagueId/predictions/:predictionId/resolve')
+  @ApiOperation({ summary: 'Resolve a MANUAL league prediction' })
+  async resolvePrediction(
+    @CurrentUser() user: AuthUser,
+    @Param('leagueId', ParseUUIDPipe) leagueId: string,
+    @Param('predictionId', ParseUUIDPipe) predictionId: string,
+    @Body(new ZodValidationPipe(resolveLeaguePredictionSchema))
+    dto: ResolveLeaguePredictionDto,
+  ) {
+    return this.resolveLeaguePrediction.execute(
+      user.id,
+      leagueId,
+      predictionId,
+      dto.correctOptionId,
+    );
   }
 
 }

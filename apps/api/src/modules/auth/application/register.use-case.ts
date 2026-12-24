@@ -45,7 +45,7 @@ export class RegisterUseCase {
         data: {
           firebaseUid: decoded.uid,
           email: decoded.email,
-          username: dto.username,
+          username: dto.username.toLowerCase(),
           displayName: dto.displayName,
           avatarUrl: dto.avatarUrl || decoded.picture || null,
         },

@@ -1,114 +1,4 @@
-// // import { Injectable } from '@nestjs/common';
-// // import { PrismaService } from '../../../infra/prisma/prisma.service';
-
-// // @Injectable()
-// // export class GetLeaderboardUseCase {
-// //   constructor(private readonly prisma: PrismaService) {}
-
-// //   async execute(leagueId: string, matchweekId?: string) {
-// //     // If a matchweekId is provided, we filter the query by it.
-// //     // The Prisma raw query uses an optional parameter `$2` which is either the matchweekId or null.
-    
-// //     const leaderboard = await this.prisma.$queryRaw`
-// //       SELECT 
-// //         u.id as "userId",
-// //         u.username,
-// //         u."display_name" as "displayName",
-// //         u."avatar_url" as "avatarUrl",
-// //         COALESCE(SUM(up."points_awarded"), 0)::int as "totalPoints",
-// //         COUNT(CASE WHEN up."is_correct" = true THEN 1 END)::int as "correctPicks",
-// //         COUNT(up.id)::int as "totalPicks"
-// //       FROM "league_members" lm
-// //       JOIN "users" u ON u.id = lm.user_id
-// //       LEFT JOIN "user_predictions" up ON up.user_id = u.id
-// //       LEFT JOIN "predictions" p ON p.id = up."prediction_id"
-// //       WHERE lm.league_id = ${leagueId}::uuid
-// //       AND (${matchweekId}::uuid IS NULL OR p."matchweek_id" = ${matchweekId}::uuid)
-// //       GROUP BY u.id
-// //       ORDER BY "totalPoints" DESC;
-// //     `;
-
-// //     return leaderboard;
-// //   }
-// // }
-// import { Injectable } from '@nestjs/common';
-// import { PrismaService } from '../../../infra/prisma/prisma.service';
-
-// export interface LeaderboardRow {
-//   userId: string;
-//   username: string;
-//   displayName: string;
-//   avatarUrl: string | null;
-//   totalPoints: number;
-//   correctPicks: number;
-//   totalPicks: number;
-// }
-
-// interface RawLeaderboardRow {
-//   userId: string;
-//   username: string;
-//   displayName: string;
-//   avatarUrl: string | null;
-//   totalPoints: bigint | number | string;
-//   correctPicks: bigint | number | string;
-//   totalPicks: bigint | number | string;
-// }
-
-// @Injectable()
-// export class GetLeaderboardUseCase {
-//   constructor(private readonly prisma: PrismaService) {}
-
-//   async execute(leagueId: string, matchweekId?: string): Promise<LeaderboardRow[]> {
-//     const raw = matchweekId
-//       ? await this.prisma.$queryRaw<RawLeaderboardRow[]>`
-//           SELECT 
-//             u.id as "userId",
-//             u.username,
-//             u."display_name" as "displayName",
-//             u."avatar_url" as "avatarUrl",
-//             COALESCE(SUM(up."points_awarded"), 0) as "totalPoints",
-//             COUNT(CASE WHEN up."is_correct" = true THEN 1 END) as "correctPicks",
-//             COUNT(up.id) as "totalPicks"
-//           FROM "league_members" lm
-//           JOIN "users" u ON u.id = lm.user_id
-//           LEFT JOIN "user_predictions" up ON up.user_id = u.id
-//           LEFT JOIN "predictions" p ON p.id = up."prediction_id"
-//           WHERE lm.league_id = ${leagueId}::uuid
-//             AND p."matchweek_id" = ${matchweekId}::uuid
-//           GROUP BY u.id, u.username, u."display_name", u."avatar_url"
-//           ORDER BY "totalPoints" DESC, "correctPicks" DESC;
-//         `
-//       : await this.prisma.$queryRaw<RawLeaderboardRow[]>`
-//           SELECT 
-//             u.id as "userId",
-//             u.username,
-//             u."display_name" as "displayName",
-//             u."avatar_url" as "avatarUrl",
-//             COALESCE(SUM(up."points_awarded"), 0) as "totalPoints",
-//             COUNT(CASE WHEN up."is_correct" = true THEN 1 END) as "correctPicks",
-//             COUNT(up.id) as "totalPicks"
-//           FROM "league_members" lm
-//           JOIN "users" u ON u.id = lm.user_id
-//           LEFT JOIN "user_predictions" up ON up.user_id = u.id
-//           WHERE lm.league_id = ${leagueId}::uuid
-//           GROUP BY u.id, u.username, u."display_name", u."avatar_url"
-//           ORDER BY "totalPoints" DESC, "correctPicks" DESC;
-//         `;
-
-//     // Convert BIGINT/string results from raw query into numbers for the client
-//     return raw.map((row) => ({
-//       userId: row.userId,
-//       username: row.username,
-//       displayName: row.displayName,
-//       avatarUrl: row.avatarUrl,
-//       totalPoints: Number(row.totalPoints),
-//       correctPicks: Number(row.correctPicks),
-//       totalPicks: Number(row.totalPicks),
-//     }));
-//   }
-// }
-
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 
 export interface LeaderboardRow {
@@ -125,8 +15,27 @@ export interface LeaderboardRow {
 export class GetLeaderboardUseCase {
   constructor(private readonly prisma: PrismaService) {}
 
-  async execute(leagueId: string, matchweekId?: string): Promise<LeaderboardRow[]> {
-    // 1. Get all league members
+  async execute(userId: string, leagueId: string, matchweekId?: string): Promise<LeaderboardRow[]> {
+    const league = await this.prisma.league.findUnique({ where: { id: leagueId } });
+    if (!league) {
+      throw new NotFoundException({
+        status: 404,
+        code: 'LEAGUE_NOT_FOUND',
+        message: 'League not found',
+      });
+    }
+
+    const membership = await this.prisma.leagueMember.findUnique({
+      where: { leagueId_userId: { leagueId, userId } },
+    });
+    if (!membership) {
+      throw new ForbiddenException({
+        status: 403,
+        code: 'NOT_LEAGUE_MEMBER',
+        message: 'You must be a member of this league to view the leaderboard.',
+      });
+    }
+
     const members = await this.prisma.leagueMember.findMany({
       where: { leagueId },
       include: {
@@ -145,14 +54,14 @@ export class GetLeaderboardUseCase {
       return [];
     }
 
-    // 2. Get all user predictions for these members
-    //    (optionally filtered by matchweek)
     const userPredictions = await this.prisma.userPrediction.findMany({
       where: {
         userId: { in: members.map((m) => m.userId) },
-        ...(matchweekId
-          ? { prediction: { matchweekId } }
-          : {}),
+        prediction: {
+          leagueId,
+          scope: 'PRIVATE_LEAGUE',
+          ...(matchweekId ? { matchweekId } : {}),
+        },
       },
       select: {
         userId: true,
@@ -161,7 +70,6 @@ export class GetLeaderboardUseCase {
       },
     });
 
-    // 3. Aggregate in JavaScript (fast, safe, no BigInt serialization issues)
     const statsByUser = new Map<string, {
       totalPoints: number;
       correctPicks: number;
@@ -184,7 +92,6 @@ export class GetLeaderboardUseCase {
       }
     }
 
-    // 4. Build the final leaderboard, sorted by points descending
     return members
       .map((member) => {
         const stats = statsByUser.get(member.userId) ?? {
@@ -201,11 +108,8 @@ export class GetLeaderboardUseCase {
         };
       })
       .sort((a, b) => {
-        // Primary: total points descending
         if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
-        // Tiebreaker: correct picks descending
         if (b.correctPicks !== a.correctPicks) return b.correctPicks - a.correctPicks;
-        // Final tiebreaker: username alphabetical
         return a.username.localeCompare(b.username);
       });
   }

@@ -7,11 +7,12 @@ export class CheckUsernameUseCase {
   constructor(private readonly prisma: PrismaService) {}
 
   async execute(username: string) {
+    const normalized = username.toLowerCase();
     const exists = await this.prisma.user.findUnique({
-      where: { username },
+      where: { username: normalized },
       select: { id: true },
     });
 
-    return { available: !exists, username };
+    return { available: !exists, username: normalized };
   }
 }

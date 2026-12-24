@@ -28,9 +28,9 @@ export interface AppConfig {
   };
   database: {
     url: string;
+    directUrl: string;
   };
-  // Phase 2+ — optional in M1, presence-checked by the modules that need them
-  sportsApi?: { key: string; baseUrl: string };
+  sportsApi: { key: string; baseUrl: string };
   sportsApiBaseUrl: string;
   redis?: { url: string };
 }
@@ -77,8 +77,9 @@ export default (): AppConfig => {
     },
     database: {
       url: env.DATABASE_URL,
+      directUrl: env.DIRECT_URL,
     },
-    sportsApi: env.SPORTS_API_KEY ? { key: env.SPORTS_API_KEY, baseUrl: env.SPORTS_API_BASE_URL } : undefined,
+    sportsApi: { key: env.SPORTS_API_KEY, baseUrl: env.SPORTS_API_BASE_URL },
     sportsApiBaseUrl: env.SPORTS_API_BASE_URL,
     redis: env.REDIS_URL ? { url: env.REDIS_URL } : undefined,
   };

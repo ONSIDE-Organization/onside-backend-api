@@ -1,4 +1,3 @@
-// apps/api/prisma/schema.prisma
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,8 +7,6 @@ datasource db {
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
-
-// ── Enums ────────────────────────────────────────────────────────
 
 enum MatchweekStatus {
   UPCOMING
@@ -36,17 +33,44 @@ enum PredictionCategory {
 }
 
 enum ResolutionType {
-  AUTO_FIXTURE_RESULT // resolved by match result (home/draw/away)
-  AUTO_PLAYER_STAT // resolved by player stat (goals, assists)
-  AUTO_TEAM_STAT // resolved by team stat (goals scored this week)
-  MANUAL // admin resolves
+  AUTO_FIXTURE_RESULT
+  AUTO_PLAYER_STAT
+  AUTO_TEAM_STAT
+  MANUAL
 }
 
 enum PredictionStatus {
-  OPEN // accepting picks
-  LOCKED // deadline passed, awaiting resolution
-  RESOLVED // outcome known, points awarded
-  VOID // cancelled (match postponed > X days)
+  OPEN
+  LOCKED
+  RESOLVED
+  VOID
+}
+
+enum PredictionScope {
+  CATALOG
+  PRIVATE_LEAGUE
+  RIVALRY
+}
+
+enum PredictionOptionKey {
+  HOME
+  DRAW
+  AWAY
+  YES
+  NO
+  CUSTOM
+}
+
+enum RivalryStatus {
+  PENDING
+  ACTIVE
+  RESOLVED
+  DECLINED
+}
+
+enum CompetitionSlug {
+  PREMIER_LEAGUE
+  LA_LIGA
 }
 
 model User {
@@ -57,11 +81,10 @@ model User {
   displayName       String
   avatarUrl         String?
   tokenVersion      Int              @default(0)
-  deletedAt         DateTime? // ← add this
+  deletedAt         DateTime?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
   predictions       UserPrediction[]
-  // Rivalry relationships
   createdRivalries  Rivalry[]        @relation("RivalryCreator")
   receivedRivalries Rivalry[]        @relation("RivalryOpponent")
   wonRivalries      Rivalry[]        @relation("RivalryWinner")
@@ -74,98 +97,242 @@ model User {
   @@map("users")
 }
 
-// apps/api/prisma/schema.prisma
+model Competition {
+  id          String          @id @default(uuid()) @db.Uuid
+  externalId  Int?            @unique @map("external_id")
+  slug        CompetitionSlug @unique
+  name        String
+  countryCode String          @map("country_code")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
 
-// ── Models ───────────────────────────────────────────────────────
+  seasons    Season[]
+  matchweeks Matchweek[]
+
+  @@map("competitions")
+}
+
+model Season {
+  id            String    @id @default(uuid()) @db.Uuid
+  externalId    Int       @unique @map("external_id")
+  competitionId String    @map("competition_id") @db.Uuid
+  name          String
+  year          Int
+  isCurrent     Boolean   @default(false) @map("is_current")
+  startDate     DateTime? @map("start_date")
+  endDate       DateTime? @map("end_date")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  competition Competition       @relation(fields: [competitionId], references: [id])
+  clubs       CompetitionClub[]
+  squads      ClubPlayer[]
+  matchweeks  Matchweek[]
+
+  @@unique([competitionId, externalId])
+  @@index([competitionId, isCurrent])
+  @@map("seasons")
+}
+
+model Club {
+  id          String   @id @default(uuid()) @db.Uuid
+  externalId  Int      @unique @map("external_id")
+  name        String
+  shortName   String   @map("short_name")
+  countryCode String   @map("country_code")
+  badgeUrl    String?  @map("badge_url")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  seasons     CompetitionClub[]
+  squad       ClubPlayer[]
+  homeMatches Match[]           @relation("MatchHomeClub")
+  awayMatches Match[]           @relation("MatchAwayClub")
+  options     PredictionOption[]
+
+  @@map("clubs")
+}
+
+model CompetitionClub {
+  id       String @id @default(uuid()) @db.Uuid
+  seasonId String @map("season_id") @db.Uuid
+  clubId   String @map("club_id") @db.Uuid
+
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  club   Club   @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, clubId])
+  @@index([clubId])
+  @@map("competition_clubs")
+}
+
+model Player {
+  id          String    @id @default(uuid()) @db.Uuid
+  externalId  Int       @unique @map("external_id")
+  name        String
+  shortName   String    @map("short_name")
+  position    String
+  nationality String    @default("")
+  dateOfBirth DateTime? @map("date_of_birth") @db.Date
+  photoUrl    String?   @map("photo_url")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  clubs   ClubPlayer[]
+  options PredictionOption[]
+
+  @@map("players")
+}
+
+model ClubPlayer {
+  id                    String    @id @default(uuid()) @db.Uuid
+  clubId                String    @map("club_id") @db.Uuid
+  playerId              String    @map("player_id") @db.Uuid
+  seasonId              String    @map("season_id") @db.Uuid
+  jerseyNumber          Int?      @map("jersey_number")
+  availability          String    @default("available")
+  injuryType            String    @default("") @map("injury_type")
+  injuryExpectedReturn  DateTime? @map("injury_expected_return") @db.Date
+  lastPlayedAt          DateTime? @map("last_played_at")
+  apps365d              Int       @default(0) @map("apps_365d")
+
+  club   Club   @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  season Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([clubId, playerId, seasonId])
+  @@index([playerId])
+  @@index([seasonId])
+  @@map("club_players")
+}
 
 model Matchweek {
-  id         String          @id @default(uuid()) @db.Uuid
-  season     String // e.g. "2026/27"
-  weekNumber Int             @map("week_number")
-  deadline   DateTime        @map("deadline") // when picks lock
-  status     MatchweekStatus @default(UPCOMING)
-  createdAt  DateTime        @default(now()) @map("created_at")
+  id            String          @id @default(uuid()) @db.Uuid
+  competitionId String          @map("competition_id") @db.Uuid
+  seasonId      String          @map("season_id") @db.Uuid
+  season        String
+  weekNumber    Int             @map("week_number")
+  deadline      DateTime        @map("deadline")
+  status        MatchweekStatus @default(UPCOMING)
+  createdAt     DateTime        @default(now()) @map("created_at")
 
+  competition Competition  @relation(fields: [competitionId], references: [id])
+  seasonRef   Season       @relation(fields: [seasonId], references: [id])
   matches     Match[]
   predictions Prediction[]
 
-  @@unique([season, weekNumber])
+  @@unique([seasonId, weekNumber])
+  @@index([competitionId, status])
   @@map("matchweeks")
 }
 
 model Match {
   id          String      @id @default(uuid()) @db.Uuid
-  externalId  Int         @unique @map("external_id") // Bzzoiro event id
+  externalId  Int         @unique @map("external_id")
   matchweekId String      @map("matchweek_id") @db.Uuid
+  homeClubId  String?     @map("home_club_id") @db.Uuid
+  awayClubId  String?     @map("away_club_id") @db.Uuid
   homeTeam    String      @map("home_team")
   awayTeam    String      @map("away_team")
   kickoff     DateTime
   status      MatchStatus @default(UPCOMING)
   homeScore   Int?        @map("home_score")
   awayScore   Int?        @map("away_score")
-  result      String? // "HOME" | "DRAW" | "AWAY" — set on resolution
+  result      String?
 
   matchweek   Matchweek    @relation(fields: [matchweekId], references: [id])
+  homeClub    Club?        @relation("MatchHomeClub", fields: [homeClubId], references: [id])
+  awayClub    Club?        @relation("MatchAwayClub", fields: [awayClubId], references: [id])
   predictions Prediction[]
 
   @@index([matchweekId])
+  @@index([homeClubId])
+  @@index([awayClubId])
   @@map("matches")
 }
 
 model Prediction {
   id               String             @id @default(uuid()) @db.Uuid
   matchweekId      String             @map("matchweek_id") @db.Uuid
-  matchId          String?            @map("match_id") @db.Uuid // null for season-long predictions
-  leagueId         String?            @map("league_id") @db.Uuid // ← NEW
+  matchId          String?            @map("match_id") @db.Uuid
+  leagueId         String?            @map("league_id") @db.Uuid
+  scope            PredictionScope    @default(CATALOG)
   category         PredictionCategory
-  question         String // "Who wins the Premier League?"
-  options          Json // ["Arsenal", "Liverpool", "Man City"] or ["Arsenal", "Liverpool"]
+  question         String
+  options          Json
   resolutionType   ResolutionType     @map("resolution_type")
-  resolutionConfig Json?              @map("resolution_config") // e.g. { teamId: 3021 } for player stat
+  resolutionConfig Json?              @map("resolution_config")
   status           PredictionStatus   @default(OPEN)
   correctOption    String?            @map("correct_option")
+  correctOptionId  String?            @map("correct_option_id") @db.Uuid
   pointsValue      Int                @default(10) @map("points_value")
   deadline         DateTime
   resolvedAt       DateTime?          @map("resolved_at")
   createdAt        DateTime           @default(now()) @map("created_at")
 
-  matchweek Matchweek        @relation(fields: [matchweekId], references: [id])
-  match     Match?           @relation(fields: [matchId], references: [id])
-  userPicks UserPrediction[]
-  rivalries Rivalry[]
-  league    League?          @relation(fields: [leagueId], references: [id])
+  matchweek     Matchweek          @relation(fields: [matchweekId], references: [id])
+  match         Match?             @relation(fields: [matchId], references: [id])
+  userPicks     UserPrediction[]
+  rivalries     Rivalry[]
+  league        League?            @relation(fields: [leagueId], references: [id])
+  optionRows    PredictionOption[]
+  correctOptionRef PredictionOption? @relation("PredictionCorrectOption", fields: [correctOptionId], references: [id])
 
   @@index([matchweekId, status])
   @@index([deadline])
+  @@index([scope, matchweekId])
   @@map("predictions")
 }
 
-model UserPrediction {
-  id             String   @id @default(uuid()) @db.Uuid
-  predictionId   String   @map("prediction_id") @db.Uuid
-  userId         String   @map("user_id") @db.Uuid
-  selectedOption String   @map("selected_option")
-  isCorrect      Boolean? @map("is_correct")
-  pointsAwarded  Int?     @map("points_awarded")
-  submittedAt    DateTime @default(now()) @map("submitted_at")
+model PredictionOption {
+  id           String              @id @default(uuid()) @db.Uuid
+  predictionId String              @map("prediction_id") @db.Uuid
+  label        String
+  sortOrder    Int                 @map("sort_order")
+  key          PredictionOptionKey @default(CUSTOM)
+  clubId       String?             @map("club_id") @db.Uuid
+  playerId     String?             @map("player_id") @db.Uuid
 
-  prediction Prediction @relation(fields: [predictionId], references: [id])
-  user       User       @relation(fields: [userId], references: [id])
+  prediction          Prediction       @relation(fields: [predictionId], references: [id], onDelete: Cascade)
+  club                Club?            @relation(fields: [clubId], references: [id])
+  player              Player?          @relation(fields: [playerId], references: [id])
+  picks               UserPrediction[]
+  correctForPredictions Prediction[]   @relation("PredictionCorrectOption")
+
+  @@unique([predictionId, label])
+  @@index([predictionId, sortOrder])
+  @@map("prediction_options")
+}
+
+model UserPrediction {
+  id               String   @id @default(uuid()) @db.Uuid
+  predictionId     String   @map("prediction_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  selectedOption   String   @map("selected_option")
+  selectedOptionId String?  @map("selected_option_id") @db.Uuid
+  isCorrect        Boolean? @map("is_correct")
+  pointsAwarded    Int?     @map("points_awarded")
+  submittedAt      DateTime @default(now()) @map("submitted_at")
+
+  prediction     Prediction        @relation(fields: [predictionId], references: [id])
+  user           User              @relation(fields: [userId], references: [id])
+  selectedOptionRef PredictionOption? @relation(fields: [selectedOptionId], references: [id])
 
   @@unique([predictionId, userId])
   @@index([userId])
+  @@index([selectedOptionId])
   @@map("user_predictions")
 }
 
 model Rivalry {
-  id           String    @id @default(uuid()) @db.Uuid
-  creatorId    String    @map("creator_id") @db.Uuid
-  opponentId   String    @map("opponent_id") @db.Uuid
-  predictionId String    @map("prediction_id") @db.Uuid
-  status       String    @default("PENDING") // PENDING, ACTIVE, RESOLVED, DECLINED
-  winnerId     String?   @map("winner_id") @db.Uuid
-  createdAt    DateTime  @default(now()) @map("created_at")
-  resolvedAt   DateTime? @map("resolved_at")
+  id           String        @id @default(uuid()) @db.Uuid
+  creatorId    String        @map("creator_id") @db.Uuid
+  opponentId   String        @map("opponent_id") @db.Uuid
+  predictionId String        @map("prediction_id") @db.Uuid
+  status       RivalryStatus @default(PENDING)
+  winnerId     String?       @map("winner_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+  resolvedAt   DateTime?     @map("resolved_at")
 
   creator    User       @relation("RivalryCreator", fields: [creatorId], references: [id])
   opponent   User       @relation("RivalryOpponent", fields: [opponentId], references: [id])
@@ -183,13 +350,13 @@ model League {
   ownerId    String   @map("owner_id") @db.Uuid
   name       String
   inviteCode String   @unique @map("invite_code")
-  type       String   @default("PRIVATE") // PRIVATE, PUBLIC
+  type       String   @default("PRIVATE")
   isPaid     Boolean  @default(false) @map("is_paid")
   createdAt  DateTime @default(now()) @map("created_at")
 
   owner       User           @relation("LeagueOwner", fields: [ownerId], references: [id])
   members     LeagueMember[]
-  predictions Prediction[] // ← NEW
+  predictions Prediction[]
 
   @@map("leagues")
 }
@@ -208,10 +375,6 @@ model LeagueMember {
   @@map("league_members")
 }
 
-// ── New Model: Friendship ────────────────────────────────────────
-// Design: Each row represents a single friendship between two users.
-// We store `userAId` and `userBId` in a canonical order (lexicographically)
-// so that (A,B) and (B,A) can never both exist.
 model Friendship {
   id        String   @id @default(uuid()) @db.Uuid
   userAId   String   @map("user_a_id") @db.Uuid
@@ -222,6 +385,6 @@ model Friendship {
   userB User @relation("FriendshipAsB", fields: [userBId], references: [id], onDelete: Cascade)
 
   @@unique([userAId, userBId])
-  @@index([userBId]) // To query both sides quickly
+  @@index([userBId])
   @@map("friendships")
 }

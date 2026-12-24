@@ -19,49 +19,58 @@ export class ScorePredictionsUseCase {
     if (!match || match.status !== 'FINISHED' || !match.result) {
       return 0;
     }
+    const matchResult = match.result;
 
     const predictions = await this.prisma.prediction.findMany({
       where: {
         matchId,
-        status: 'OPEN',
+        status: { in: ['OPEN', 'LOCKED'] },
         resolutionType: 'AUTO_FIXTURE_RESULT',
       },
       include: {
-        userPicks: true, // fetch picks once per prediction
+        userPicks: true,
+        optionRows: true,
       },
     });
 
     let scored = 0;
 
     for (const prediction of predictions) {
-      const options = prediction.options as string[];
-
       const config = prediction.resolutionConfig as {
+        resultToOptionKey?: Record<string, string>;
         resultToOption?: Record<string, string>;
       } | null;
 
-      const correctOption = config?.resultToOption?.[match.result];
+      const key = config?.resultToOptionKey?.[matchResult] ?? matchResult;
+      let correct = prediction.optionRows.find((option) => option.key === key);
+      if (!correct && config?.resultToOption?.[matchResult]) {
+        correct = prediction.optionRows.find(
+          (option) => option.label === config.resultToOption?.[matchResult],
+        );
+      }
 
-      if (!correctOption || !options.includes(correctOption)) {
+      if (!correct) {
         this.logger.warn(
-          `Cannot resolve prediction ${prediction.id}: no mapping for result ${match.result}`,
+          `Cannot resolve prediction ${prediction.id}: no option for result ${matchResult}`,
         );
         continue;
       }
 
-      // ── Atomic: resolve prediction + score all picks ────────────
       await this.prisma.$transaction(async (tx) => {
         await tx.prediction.update({
           where: { id: prediction.id },
           data: {
             status: 'RESOLVED',
-            correctOption,
+            correctOption: correct!.label,
+            correctOptionId: correct!.id,
             resolvedAt: new Date(),
           },
         });
 
         for (const pick of prediction.userPicks) {
-          const isCorrect = pick.selectedOption === correctOption;
+          const isCorrect =
+            pick.selectedOptionId === correct!.id ||
+            (!pick.selectedOptionId && pick.selectedOption === correct!.label);
           await tx.userPrediction.update({
             where: { id: pick.id },
             data: {
@@ -72,7 +81,6 @@ export class ScorePredictionsUseCase {
         }
       });
 
-      // ── Resolve rivalries (outside transaction — own idempotency) ─
       try {
         await this.resolveRivalry.execute(prediction.id);
       } catch (error) {
@@ -80,7 +88,6 @@ export class ScorePredictionsUseCase {
           `Failed to resolve rivalries for prediction ${prediction.id}`,
           error instanceof Error ? error.stack : String(error),
         );
-        // Don't rethrow — recovery sweep will catch it next cycle
       }
 
       scored++;
@@ -96,7 +103,7 @@ export class ScorePredictionsUseCase {
         status: 'FINISHED',
         result: { not: null },
         predictions: {
-          some: { status: 'OPEN' },
+          some: { status: { in: ['OPEN', 'LOCKED'] } },
         },
       },
       select: { id: true },
@@ -107,5 +114,44 @@ export class ScorePredictionsUseCase {
       total += await this.executeForMatch(match.id);
     }
     return total;
+  }
+
+  async resolveManual(predictionId: string, correctOptionId: string) {
+    const prediction = await this.prisma.prediction.findUnique({
+      where: { id: predictionId },
+      include: { optionRows: true, userPicks: true },
+    });
+    if (!prediction) return null;
+
+    const correct = prediction.optionRows.find((option) => option.id === correctOptionId);
+    if (!correct) {
+      return { error: 'INVALID_OPTION' as const };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.prediction.update({
+        where: { id: prediction.id },
+        data: {
+          status: 'RESOLVED',
+          correctOption: correct.label,
+          correctOptionId: correct.id,
+          resolvedAt: new Date(),
+        },
+      });
+
+      for (const pick of prediction.userPicks) {
+        const isCorrect = pick.selectedOptionId === correct.id;
+        await tx.userPrediction.update({
+          where: { id: pick.id },
+          data: {
+            isCorrect,
+            pointsAwarded: isCorrect ? prediction.pointsValue : 0,
+          },
+        });
+      }
+    });
+
+    await this.resolveRivalry.execute(prediction.id);
+    return { success: true, predictionId, correctOptionId };
   }
 }

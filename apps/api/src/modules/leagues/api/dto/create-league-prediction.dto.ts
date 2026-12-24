@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const createLeaguePredictionSchema = z.object({
-  leagueId: z.string().uuid(),
+  leagueId: z.string().uuid().optional(),
   matchweekId: z.string().uuid(),
   category: z.enum(['TEAMS', 'GOALSCORERS', 'ASSISTS', 'MATCHWEEK', 'MANAGERS']),
   question: z.string().min(5).max(200),

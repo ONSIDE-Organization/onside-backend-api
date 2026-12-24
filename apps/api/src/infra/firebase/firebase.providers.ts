@@ -39,6 +39,12 @@ export const firebaseAdminAppProvider: Provider = {
 
   const apps = getApps();
   if (apps.length) return apps[0]!;
+
+    if (process.env.NODE_ENV === 'test') {
+      return {
+        name: 'test',
+      } as admin.App;
+    }
   
     const b64 = config.getOrThrow<string>('FIREBASE_PRIVATE_KEY');
     const serviceAccount = JSON.parse(
@@ -92,5 +98,14 @@ export const firebaseAdminAppProvider: Provider = {
 export const firebaseAuthProvider: Provider = {
   provide: FIREBASE_AUTH,
   inject: [FIREBASE_ADMIN_APP],
-  useFactory: (app: admin.App) => getAuth(app),
+  useFactory: (app: admin.App) => {
+    if (process.env.NODE_ENV === 'test') {
+      return {
+        verifyIdToken: async () => {
+          throw new Error('Firebase is mocked in tests');
+        },
+      };
+    }
+    return getAuth(app);
+  },
 };

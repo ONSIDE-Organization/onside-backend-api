@@ -3,14 +3,38 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
-    
+    branches: [main, staging]
+
 env:
   DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/onside_test?schema=public"
+  DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/onside_test?schema=public"
+  JWT_SECRET: "ci-jwt-secret-must-be-at-least-32-chars"
+  JWT_EXPIRES_IN: "7d"
+  FIREBASE_PROJECT_ID: "onside-ci"
+  FIREBASE_CLIENT_EMAIL: "ci@onside.test"
+  FIREBASE_PRIVATE_KEY: "LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tClRFU1QKLS0tLS1FTkQgUFJJVkFURSBLRVktLS0tLQo="
+  FIREBASE_PRIVATE_KEY_RAW: "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----"
+  SPORTS_API_KEY: "ci-sports-key"
+  SPORTS_API_BASE_URL: "https://sports.bzzoiro.com/api/v2"
+  NODE_ENV: "test"
 
 jobs:
   api:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: onside_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d onside_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,12 +51,14 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile || \
-          pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma Client
         run: pnpm --filter @onside/api prisma:generate
+
+      - name: Apply migrations
+        working-directory: apps/api
+        run: pnpm exec prisma migrate deploy
 
       - name: Typecheck API
         run: pnpm --filter @onside/api typecheck
@@ -40,5 +66,8 @@ jobs:
       - name: Build API
         run: pnpm --filter @onside/api build
 
-      - name: Run API tests
+      - name: Run unit tests
         run: pnpm --filter @onside/api test -- --runInBand
+
+      - name: Run e2e tests
+        run: pnpm --filter @onside/api test:e2e

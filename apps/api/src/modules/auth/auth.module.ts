@@ -10,6 +10,7 @@ import { JwtStrategy } from './infra/jwt.strategy';
 import { RegisterUseCase } from './application/register.use-case';
 import { CheckUsernameUseCase } from './application/check-username.use-case';
 import { LogoutUseCase } from './application/logout.use-case';
+import { UsersModule } from '../users/users.module';
 
 /**
  * Auth module — Firebase → Onside JWT exchange and session validation.
@@ -24,6 +25,7 @@ import { LogoutUseCase } from './application/logout.use-case';
     PassportModule,   // explicit for JwtStrategy registration
     PrismaModule,     // @Global but explicit — documents dependency
     FirebaseModule,   // @Global but explicit — documents dependency
+    UsersModule,
   ],
   controllers: [AuthController],
   providers: [
