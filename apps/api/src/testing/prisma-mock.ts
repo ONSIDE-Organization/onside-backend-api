@@ -39,6 +39,12 @@ export function createPrismaMock() {
       update: jest.fn(),
       create: jest.fn(),
     },
+    admin: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
     rivalry: {
       findUnique: jest.fn(),
       findMany: jest.fn(),

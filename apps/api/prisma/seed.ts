@@ -3,6 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { SportsApiClient } from '../src/infra/sports-api/sports-api.client';
 import { SyncCatalogUseCase } from '../src/modules/catalog/application/sync-catalog.use-case';
 import { PrismaService } from '../src/infra/prisma/prisma.service';
+import { hashPassword } from '../src/common/crypto/password-hasher';
+import {
+  SUPER_ADMIN_EMAIL,
+  SUPER_ADMIN_NAME,
+  SUPER_ADMIN_PASSWORD,
+} from '../src/modules/admin/domain/admin.types';
 
 const prisma = new PrismaClient();
 
@@ -64,8 +70,36 @@ async function ensureDemoLeague(ownerId: string, memberIds: string[]) {
   });
 }
 
+async function upsertSuperAdmin() {
+  const email = SUPER_ADMIN_EMAIL.toLowerCase();
+  const existing = await prisma.admin.findUnique({ where: { email } });
+  if (existing) {
+    await prisma.admin.update({
+      where: { email },
+      data: {
+        name: SUPER_ADMIN_NAME,
+        role: 'SUPER_ADMIN',
+        isActive: true,
+      },
+    });
+    console.log(`Super admin already present: ${email}`);
+    return;
+  }
+
+  await prisma.admin.create({
+    data: {
+      email,
+      name: SUPER_ADMIN_NAME,
+      passwordHash: await hashPassword(SUPER_ADMIN_PASSWORD),
+      role: 'SUPER_ADMIN',
+    },
+  });
+  console.log(`Super admin created: ${email}`);
+}
+
 async function main() {
   console.log('Starting database seeding...');
+  await upsertSuperAdmin();
   const [goziem, alex, sarah] = await upsertDemoUsers();
 
   const [friendA, friendB] = [goziem.id, alex.id].sort();

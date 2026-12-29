@@ -11,6 +11,7 @@ import { PrismaModule } from './infra/prisma/prisma.module';
 import { FirebaseModule } from './infra/firebase/firebase.module';
 
 import { AuthModule } from './modules/auth/auth.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { UsersModule } from './modules/users/users.module';
 import { HealthModule } from './modules/health/health.module';
 
@@ -60,6 +61,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 
     HealthModule,
     AuthModule,
+    AdminModule,
     UsersModule,
     RivalriesModule,
     LeaguesModule,

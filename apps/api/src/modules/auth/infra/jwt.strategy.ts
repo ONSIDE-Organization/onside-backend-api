@@ -16,6 +16,7 @@ export interface OnsideJwtPayload {
   sub: string;        // User.id (uuid)
   username: string;   // denormalized for logging, not authorization
   ver?: number;       // token version for revocation
+  typ?: string;       // present on admin tokens; user strategy must reject them
   iat?: number;
   exp?: number;
 }
@@ -54,6 +55,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   // src/modules/auth/infra/jwt.strategy.ts
   async validate(payload: OnsideJwtPayload): Promise<AuthUser> {
     if (!payload?.sub || typeof payload.sub !== 'string') {
+      throw new UnauthorizedException({
+        status: 401,
+        code: 'INVALID_TOKEN_PAYLOAD',
+        message: 'Authentication required',
+      });
+    }
+
+    if (payload.typ === 'admin') {
       throw new UnauthorizedException({
         status: 401,
         code: 'INVALID_TOKEN_PAYLOAD',

@@ -66,6 +66,11 @@ async function bootstrap() {
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+  if ((config.get<string>('NODE_ENV') ?? 'development') !== 'production') {
+    for (const origin of ['http://localhost:5174', 'http://127.0.0.1:5174']) {
+      if (!allowedOrigins.includes(origin)) allowedOrigins.push(origin);
+    }
+  }
   app.enableCors({
     origin: allowedOrigins.length ? allowedOrigins : false,
     credentials: true,
