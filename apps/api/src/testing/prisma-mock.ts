@@ -6,6 +6,7 @@ export function createPrismaMock() {
       findMany: jest.fn(),
       upsert: jest.fn(),
       update: jest.fn(),
+      count: jest.fn(),
     },
     prediction: {
       findMany: jest.fn(),
@@ -15,6 +16,7 @@ export function createPrismaMock() {
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
+      count: jest.fn(),
     },
     predictionOption: {
       findMany: jest.fn(),
@@ -26,6 +28,7 @@ export function createPrismaMock() {
       upsert: jest.fn(),
       update: jest.fn(),
       create: jest.fn(),
+      count: jest.fn(),
     },
     leagueMember: {
       findUnique: jest.fn(),
@@ -33,11 +36,15 @@ export function createPrismaMock() {
     },
     league: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
     },
     user: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
       update: jest.fn(),
       create: jest.fn(),
+      count: jest.fn(),
     },
     admin: {
       findUnique: jest.fn(),
@@ -65,7 +72,9 @@ export function createPrismaMock() {
     },
     club: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
       upsert: jest.fn(),
+      count: jest.fn(),
     },
     competitionClub: {
       findMany: jest.fn(),
@@ -73,7 +82,9 @@ export function createPrismaMock() {
     },
     player: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
       upsert: jest.fn(),
+      count: jest.fn(),
     },
     clubPlayer: {
       findMany: jest.fn(),
@@ -83,6 +94,18 @@ export function createPrismaMock() {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       upsert: jest.fn(),
+      count: jest.fn(),
+    },
+    friendship: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+    },
+    jobRun: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      count: jest.fn(),
     },
     $transaction: jest.fn(),
   };

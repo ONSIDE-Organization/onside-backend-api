@@ -9,6 +9,7 @@ import { LockPredictionsUseCase } from '../modules/predictions/application/lock-
 import { PullFixturesScheduler } from './schedulers/pull-fixtures.scheduler';
 import { ScorePredictionsScheduler } from './schedulers/score-predictions.scheduler';
 import { LockPredictionsScheduler } from './schedulers/lock-predictions.scheduler';
+import { JobRunnerService } from './job-runner.service';
 
 @Module({
   imports: [
@@ -23,6 +24,8 @@ import { LockPredictionsScheduler } from './schedulers/lock-predictions.schedule
     ScorePredictionsScheduler,
     LockPredictionsScheduler,
     LockPredictionsUseCase,
+    JobRunnerService,
   ],
+  exports: [JobRunnerService, LockPredictionsUseCase],
 })
 export class JobsModule {}

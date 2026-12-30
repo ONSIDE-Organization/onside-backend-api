@@ -78,6 +78,23 @@ enum AdminRole {
   ADMIN
 }
 
+enum JobName {
+  CATALOG_SYNC
+  LOCK_PREDICTIONS
+  SCORE_PREDICTIONS
+}
+
+enum JobRunStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+enum JobTrigger {
+  CRON
+  ADMIN
+}
+
 model Admin {
   id           String    @id @default(uuid()) @db.Uuid
   email        String    @unique
@@ -407,4 +424,20 @@ model Friendship {
   @@unique([userAId, userBId])
   @@index([userBId])
   @@map("friendships")
+}
+
+model JobRun {
+  id            String       @id @default(uuid()) @db.Uuid
+  job           JobName
+  status        JobRunStatus @default(RUNNING)
+  trigger       JobTrigger
+  startedAt     DateTime     @default(now()) @map("started_at")
+  finishedAt    DateTime?    @map("finished_at")
+  summary       Json?
+  error         String?
+  triggeredById String?      @map("triggered_by_id") @db.Uuid
+
+  @@index([job, startedAt])
+  @@index([status])
+  @@map("job_runs")
 }
