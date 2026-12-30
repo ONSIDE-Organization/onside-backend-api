@@ -49,17 +49,7 @@ export class AdminConsoleService {
         where: { submittedAt: { gte: weekAgo } },
         select: { submittedAt: true },
       }),
-      this.prisma.matchweek.findMany({
-        orderBy: [{ deadline: 'desc' }],
-        take: 5,
-        include: {
-          competition: { select: { name: true } },
-          predictions: {
-            where: { scope: 'CATALOG' },
-            select: { status: true },
-          },
-        },
-      }),
+      this.scoringMatchweeks(),
       this.prisma.jobRun.findMany({
         orderBy: { startedAt: 'desc' },
         take: 12,
@@ -77,17 +67,24 @@ export class AdminConsoleService {
       };
     });
 
-    const scoring = matchweeks
-      .slice()
-      .reverse()
-      .map((week) => {
-        const total = week.predictions.length;
-        const resolved = week.predictions.filter((prediction) => prediction.status === 'RESOLVED').length;
-        return {
-          week: `${week.competition.name} MW ${week.weekNumber}`,
-          scored: total === 0 ? 0 : Math.round((resolved / total) * 100),
-        };
-      });
+    const scoring = matchweeks.map((week) => {
+      const total = week.predictions.length;
+      const resolved = week.predictions.filter((prediction) => prediction.status === 'RESOLVED').length;
+      const voided = week.predictions.filter((prediction) => prediction.status === 'VOID').length;
+      const waiting = total - resolved - voided;
+      const scoreable = total - voided;
+      return {
+        week: `${week.competition.name} MW ${week.weekNumber}`,
+        competition: week.competition.name,
+        weekNumber: week.weekNumber,
+        status: week.status,
+        scored: scoreable === 0 ? 0 : Math.round((resolved / scoreable) * 100),
+        resolved,
+        waiting,
+        voided,
+        total,
+      };
+    });
 
     const jobs = JOB_CATALOG.map((job) => {
       const last = latestRuns.find((run) => run.job === job.name);
@@ -110,6 +107,46 @@ export class AdminConsoleService {
       scoring,
       jobs,
     };
+  }
+
+  private async scoringMatchweeks() {
+    const competitions = (
+      await this.prisma.competition.findMany({
+        select: { id: true, slug: true },
+      })
+    ).sort((a, b) => compareCompetitionSlug(a.slug, b.slug));
+
+    const include = {
+      competition: { select: { name: true } },
+      predictions: {
+        where: { scope: 'CATALOG' as const },
+        select: { status: true },
+      },
+    };
+
+    const weeks = [];
+    for (const competition of competitions) {
+      const current =
+        (await this.prisma.matchweek.findFirst({
+          where: { competitionId: competition.id, status: 'LIVE' },
+          orderBy: { deadline: 'desc' },
+          include,
+        })) ??
+        (await this.prisma.matchweek.findFirst({
+          where: { competitionId: competition.id, status: 'LOCKED' },
+          orderBy: { deadline: 'desc' },
+          include,
+        }));
+      const week =
+        current ??
+        (await this.prisma.matchweek.findFirst({
+          where: { competitionId: competition.id, status: 'UPCOMING' },
+          orderBy: { deadline: 'asc' },
+          include,
+        }));
+      if (week) weeks.push(week);
+    }
+    return weeks;
   }
 
   async listUsers(query: AdminListQuery) {
