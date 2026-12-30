@@ -75,6 +75,10 @@ describe('Onside feature e2e', () => {
         getSquad: jest.fn(),
         getAllEvents: jest.fn(),
         getEvents: jest.fn(),
+        getEventsInRange: jest.fn(),
+        getLiveEvents: jest.fn(),
+        getFixtureChanges: jest.fn(),
+        getEvent: jest.fn(),
       })
       .compile();
 

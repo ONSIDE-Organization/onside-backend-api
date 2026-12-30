@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "JobName" ADD VALUE 'FIXTURE_SYNC';

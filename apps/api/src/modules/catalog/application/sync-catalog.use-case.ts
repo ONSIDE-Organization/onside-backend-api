@@ -3,6 +3,7 @@ import { Match } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import {
   BzzoiroEvent,
+  BzzoiroFixtureChange,
   SportsApiClient,
 } from '../../../infra/sports-api/sports-api.client';
 import {
@@ -77,6 +78,256 @@ export class SyncCatalogUseCase {
       players,
       matches,
     };
+  }
+
+  /**
+   * Overnight catalog: full import when the catalog is empty or a new season starts,
+   * otherwise refresh clubs, squads, and the full fixture list once.
+   */
+  async executeDaily(): Promise<{
+    mode: 'full' | 'daily';
+    competitions: number;
+    clubs: number;
+    players: number;
+    matches: number;
+  }> {
+    const competitionCount = await this.prisma.competition.count();
+    if (competitionCount === 0) {
+      const result = await this.execute();
+      return { mode: 'full', ...result };
+    }
+
+    for (const target of CATALOG_COMPETITIONS) {
+      const competition = await this.prisma.competition.findUnique({
+        where: { slug: target.slug },
+      });
+      if (!competition?.externalId) {
+        const result = await this.execute();
+        return { mode: 'full', ...result };
+      }
+
+      const seasonPayload = await this.sportsApi.getCurrentSeason(competition.externalId);
+      const currentSeason = await this.prisma.season.findFirst({
+        where: { competitionId: competition.id, isCurrent: true },
+      });
+      if (!currentSeason || currentSeason.externalId !== seasonPayload.id) {
+        const result = await this.execute();
+        return { mode: 'full', ...result };
+      }
+    }
+
+    const result = await this.syncClubsSquadsAndFixtures();
+    return { mode: 'daily', ...result };
+  }
+
+  /** Refreshes live scores, nearby fixtures, and kickoff/status changes without reloading squads. */
+  async executeFixtures(): Promise<{ competitions: number; matches: number; skipped: boolean }> {
+    const seasons = await this.currentCompetitionSeasons();
+    if (seasons.length === 0) {
+      return { competitions: 0, matches: 0, skipped: true };
+    }
+
+    const seen = new Set<number>();
+    const touchedSeasons = new Set<string>();
+    let matches = 0;
+
+    const record = async (
+      event: BzzoiroEvent,
+      competitionId: string,
+      season: { id: string; name: string },
+    ) => {
+      if (!event.id || seen.has(event.id)) return;
+      seen.add(event.id);
+      await this.upsertMatch(event, competitionId, season.id, season.name);
+      touchedSeasons.add(season.id);
+      matches += 1;
+    };
+
+    for (const entry of seasons) {
+      const liveEvents = await this.sportsApi.getLiveEvents({
+        leagueId: entry.competition.externalId!,
+        seasonId: entry.season.externalId,
+      });
+      for (const liveEvent of liveEvents) {
+        const event = liveEvent.id ? await this.sportsApi.getEvent(liveEvent.id) : liveEvent;
+        await record(event, entry.competition.id, entry.season);
+      }
+
+      const windowEvents = await this.sportsApi.getEventsInRange({
+        leagueId: entry.competition.externalId!,
+        seasonId: entry.season.externalId,
+        dateFrom: isoDate(daysFromNow(-1)),
+        dateTo: isoDate(daysFromNow(2)),
+      });
+      for (const event of windowEvents) {
+        await record(event, entry.competition.id, entry.season);
+      }
+
+      const staleMatches = await this.prisma.match.findMany({
+        where: {
+          matchweek: { seasonId: entry.season.id },
+          OR: [
+            { status: { in: ['LIVE', 'UNRESOLVED'] } },
+            { status: 'UPCOMING', kickoff: { lte: new Date() } },
+          ],
+        },
+        select: { externalId: true },
+      });
+      for (const match of staleMatches) {
+        if (seen.has(match.externalId)) continue;
+        const event = await this.sportsApi.getEvent(match.externalId);
+        await record(event, entry.competition.id, entry.season);
+      }
+    }
+
+    await this.applyFixtureChanges(seasons, record);
+
+    for (const seasonId of touchedSeasons) {
+      await this.refreshMatchweekDeadlines(seasonId);
+    }
+
+    this.logger.log({
+      msg: 'fixture-window-synced',
+      matches,
+      skipped: matches === 0,
+    });
+
+    return {
+      competitions: seasons.length,
+      matches,
+      skipped: matches === 0,
+    };
+  }
+
+  private async syncClubsSquadsAndFixtures() {
+    let clubs = 0;
+    let players = 0;
+    let matches = 0;
+
+    for (const target of CATALOG_COMPETITIONS) {
+      const competition = await this.resolveCompetition(target);
+      const season = await this.prisma.season.findFirst({
+        where: { competitionId: competition.id, isCurrent: true },
+      });
+      if (!season) continue;
+
+      const teams = await this.sportsApi.getTeams({
+        leagueId: competition.externalId!,
+        seasonId: season.externalId,
+      });
+
+      for (const team of teams) {
+        const club = await this.upsertClub(team, target.countryCode);
+        await this.prisma.competitionClub.upsert({
+          where: { seasonId_clubId: { seasonId: season.id, clubId: club.id } },
+          update: {},
+          create: { seasonId: season.id, clubId: club.id },
+        });
+        clubs += 1;
+
+        const squad = await this.sportsApi.getSquad(team.id, FIRST_TEAM_PLAYED_WITHIN_DAYS);
+        for (const squadPlayer of squad.players ?? []) {
+          await this.upsertSquadPlayer(club.id, season.id, squadPlayer);
+          players += 1;
+        }
+      }
+
+      const events = await this.sportsApi.getAllEvents({
+        leagueId: competition.externalId!,
+        seasonId: season.externalId,
+      });
+
+      for (const event of events) {
+        await this.upsertMatch(event, competition.id, season.id, season.name);
+        matches += 1;
+      }
+
+      await this.refreshMatchweekDeadlines(season.id);
+      this.logger.log({
+        msg: 'catalog-daily-synced',
+        slug: target.slug,
+        clubs: teams.length,
+        matches: events.length,
+      });
+    }
+
+    return {
+      competitions: CATALOG_COMPETITIONS.length,
+      clubs,
+      players,
+      matches,
+    };
+  }
+
+  private async currentCompetitionSeasons() {
+    const rows = [];
+    for (const target of CATALOG_COMPETITIONS) {
+      const competition = await this.prisma.competition.findUnique({
+        where: { slug: target.slug },
+      });
+      if (!competition?.externalId) continue;
+      const season = await this.prisma.season.findFirst({
+        where: { competitionId: competition.id, isCurrent: true },
+      });
+      if (!season) continue;
+      rows.push({ competition, season });
+    }
+    return rows;
+  }
+
+  private async applyFixtureChanges(
+    seasons: Array<{
+      competition: { id: string; externalId: number | null };
+      season: { id: string; name: string; externalId: number };
+    }>,
+    record: (
+      event: BzzoiroEvent,
+      competitionId: string,
+      season: { id: string; name: string },
+    ) => Promise<void>,
+  ) {
+    const state = await this.prisma.catalogSyncState.findUnique({
+      where: { id: 'default' },
+    });
+    const fallbackSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    let since = state?.fixtureChangeCursor?.toISOString() ?? fallbackSince;
+    let until = since;
+    const byLeague = new Map(
+      seasons
+        .filter((entry) => entry.competition.externalId != null)
+        .map((entry) => [entry.competition.externalId!, entry]),
+    );
+
+    while (true) {
+      const page = await this.sportsApi.getFixtureChanges({
+        since,
+        change: 'kickoff,status',
+        limit: 500,
+      });
+      until = page.until || until;
+
+      for (const change of page.changes) {
+        const entry = byLeague.get(change.league_id);
+        if (!entry) continue;
+        const event = await this.eventFromChange(change);
+        await record(event, entry.competition.id, entry.season);
+      }
+
+      if (!page.truncated) break;
+      const lastChanged = page.changes.at(-1)?.changed_at;
+      if (!lastChanged || lastChanged === since) break;
+      since = lastChanged;
+    }
+
+    await this.prisma.catalogSyncState.upsert({
+      where: { id: 'default' },
+      update: { fixtureChangeCursor: new Date(until) },
+      create: { id: 'default', fixtureChangeCursor: new Date(until) },
+    });
+  }
+
+  private async eventFromChange(change: BzzoiroFixtureChange) {
+    return this.sportsApi.getEvent(change.event_id);
   }
 
   private async resolveCompetition(target: (typeof CATALOG_COMPETITIONS)[number]) {
@@ -404,3 +655,13 @@ export class SyncCatalogUseCase {
 }
 
 export type CatalogSyncResult = Awaited<ReturnType<SyncCatalogUseCase['execute']>>;
+
+function daysFromNow(days: number) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date;
+}
+
+function isoDate(date: Date) {
+  return date.toISOString().slice(0, 10);
+}

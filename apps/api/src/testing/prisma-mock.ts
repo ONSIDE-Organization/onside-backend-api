@@ -63,9 +63,15 @@ export function createPrismaMock() {
       findMany: jest.fn(),
       findUnique: jest.fn(),
       upsert: jest.fn(),
+      count: jest.fn(),
+    },
+    catalogSyncState: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
     },
     season: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       findMany: jest.fn(),
       upsert: jest.fn(),
       updateMany: jest.fn(),

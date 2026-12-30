@@ -50,10 +50,7 @@ export class AdminConsoleService {
         select: { submittedAt: true },
       }),
       this.scoringMatchweeks(),
-      this.prisma.jobRun.findMany({
-        orderBy: { startedAt: 'desc' },
-        take: 12,
-      }),
+      this.latestJobRuns(),
     ]);
 
     const pickVolume = Array.from({ length: 7 }, (_, index) => {
@@ -107,6 +104,18 @@ export class AdminConsoleService {
       scoring,
       jobs,
     };
+  }
+
+  private async latestJobRuns() {
+    const runs = await Promise.all(
+      JOB_CATALOG.map((job) =>
+        this.prisma.jobRun.findFirst({
+          where: { job: job.name },
+          orderBy: { startedAt: 'desc' },
+        }),
+      ),
+    );
+    return runs.filter((run) => run != null);
   }
 
   private async scoringMatchweeks() {
@@ -640,10 +649,7 @@ export class AdminConsoleService {
   }
 
   async listJobs() {
-    const latest = await this.prisma.jobRun.findMany({
-      orderBy: { startedAt: 'desc' },
-      take: 30,
-    });
+    const latest = await this.latestJobRuns();
     return JOB_CATALOG.map((job) => {
       const last = latest.find((run) => run.job === job.name);
       return {

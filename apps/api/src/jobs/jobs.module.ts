@@ -7,6 +7,7 @@ import { CatalogModule } from '../modules/catalog/catalog.module';
 import { LockPredictionsUseCase } from '../modules/predictions/application/lock-predictions.use-case';
 
 import { PullFixturesScheduler } from './schedulers/pull-fixtures.scheduler';
+import { PullResultsScheduler } from './schedulers/pull-results.scheduler';
 import { ScorePredictionsScheduler } from './schedulers/score-predictions.scheduler';
 import { LockPredictionsScheduler } from './schedulers/lock-predictions.scheduler';
 import { JobRunnerService } from './job-runner.service';
@@ -21,6 +22,7 @@ import { JobRunnerService } from './job-runner.service';
   ],
   providers: [
     PullFixturesScheduler,
+    PullResultsScheduler,
     ScorePredictionsScheduler,
     LockPredictionsScheduler,
     LockPredictionsUseCase,

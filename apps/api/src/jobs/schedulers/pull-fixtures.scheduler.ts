@@ -8,10 +8,10 @@ export class PullFixturesScheduler {
 
   constructor(private readonly jobs: JobRunnerService) {}
 
-  /** Runs every 6 hours. Syncs EPL + La Liga catalog, squads, and fixtures. */
-  @Cron('0 */6 * * *')
+  /** Overnight catalog: clubs, squads, and a full fixture reconcile. New seasons trigger a full import. */
+  @Cron('0 3 * * *')
   async syncFixtures(): Promise<void> {
-    this.logger.log('Starting catalog + fixture sync');
+    this.logger.log('Starting daily catalog sync');
     try {
       await this.jobs.run('CATALOG_SYNC', 'CRON');
     } catch (error) {

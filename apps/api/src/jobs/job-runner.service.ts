@@ -17,8 +17,11 @@ export class JobRunnerService {
   ) {}
 
   async run(job: JobName, trigger: JobTrigger, triggeredById?: string) {
+    const catalogJobs: JobName[] = ['CATALOG_SYNC', 'FIXTURE_SYNC'];
     const running = await this.prisma.jobRun.findFirst({
-      where: { job, status: 'RUNNING' },
+      where: catalogJobs.includes(job)
+        ? { job: { in: catalogJobs }, status: 'RUNNING' }
+        : { job, status: 'RUNNING' },
       select: { id: true },
     });
     if (running) {
@@ -39,7 +42,7 @@ export class JobRunnerService {
     });
 
     try {
-      const summary = await this.execute(job);
+      const summary = await this.execute(job, trigger);
       const finished = await this.prisma.jobRun.update({
         where: { id: started.id },
         data: {
@@ -65,9 +68,12 @@ export class JobRunnerService {
     }
   }
 
-  private async execute(job: JobName) {
+  private async execute(job: JobName, trigger: JobTrigger) {
     if (job === 'CATALOG_SYNC') {
-      return this.syncCatalog.execute();
+      return trigger === 'CRON' ? this.syncCatalog.executeDaily() : this.syncCatalog.execute();
+    }
+    if (job === 'FIXTURE_SYNC') {
+      return this.syncCatalog.executeFixtures();
     }
     if (job === 'LOCK_PREDICTIONS') {
       const locked = await this.lockPredictions.execute();

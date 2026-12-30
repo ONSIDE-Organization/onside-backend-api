@@ -9,11 +9,10 @@ export class ScorePredictionsScheduler {
   constructor(private readonly jobs: JobRunnerService) {}
 
   /**
-   * Runs every 15 minutes. Bzzoiro updates match results within
-   * a few minutes of the final whistle. 15min cadence means
-   * predictions resolve within ~20 minutes of match end.
+   * Runs one minute after each fixture refresh so finished matches
+   * can be scored in the same cycle, usually within about 6 minutes of full time.
    */
-  @Cron('*/15 * * * *')
+  @Cron('1,6,11,16,21,26,31,36,41,46,51,56 * * * *')
   async run(): Promise<void> {
     try {
       await this.jobs.run('SCORE_PREDICTIONS', 'CRON');

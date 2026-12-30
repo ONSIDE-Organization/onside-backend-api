@@ -48,7 +48,7 @@ describe('AdminConsoleService', () => {
     prisma.league.count.mockResolvedValue(1);
     prisma.prediction.count.mockResolvedValue(1);
     prisma.userPrediction.findMany.mockResolvedValue([]);
-    prisma.jobRun.findMany.mockResolvedValue([]);
+    prisma.jobRun.findFirst.mockResolvedValue(null);
     prisma.competition.findMany.mockResolvedValue([
       { id: 'll', slug: 'LA_LIGA' },
       { id: 'pl', slug: 'PREMIER_LEAGUE' },

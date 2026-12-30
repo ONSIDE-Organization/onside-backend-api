@@ -16,6 +16,7 @@ export type ResolvePredictionDto = z.infer<typeof resolvePredictionSchema>;
 
 export const adminJobNameSchema = z.enum([
   'catalog-sync',
+  'fixture-sync',
   'lock-predictions',
   'score-predictions',
 ]);

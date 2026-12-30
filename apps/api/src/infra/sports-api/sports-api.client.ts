@@ -76,6 +76,23 @@ export interface BzzoiroSquadResponse {
   players: BzzoiroSquadPlayer[];
 }
 
+export interface BzzoiroFixtureChange {
+  change: string;
+  changed_at: string;
+  event_id: number;
+  league_id: number;
+  old_value?: string;
+  new_value?: string;
+}
+
+export interface BzzoiroFixtureChangesResponse {
+  since: string;
+  until: string;
+  count: number;
+  truncated: boolean;
+  changes: BzzoiroFixtureChange[];
+}
+
 interface Paginated<T> {
   count: number;
   results: T[];
@@ -109,6 +126,7 @@ export class SportsApiClient {
     dateTo?: string;
     leagueId?: number;
     seasonId?: number;
+    status?: string;
     limit?: number;
     offset?: number;
   }): Promise<BzzoiroEventsResponse> {
@@ -122,6 +140,7 @@ export class SportsApiClient {
         date_to: params.dateTo,
         league_id: params.leagueId,
         season_id: params.seasonId,
+        status: params.status,
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       },
@@ -147,14 +166,63 @@ export class SportsApiClient {
     );
   }
 
+  async getEventsInRange(params: {
+    leagueId: number;
+    seasonId?: number;
+    dateFrom: string;
+    dateTo: string;
+  }): Promise<BzzoiroEvent[]> {
+    return this.paginate((offset) =>
+      this.getEvents({
+        leagueId: params.leagueId,
+        seasonId: params.seasonId,
+        dateFrom: params.dateFrom,
+        dateTo: params.dateTo,
+        limit: 200,
+        offset,
+      }),
+    );
+  }
+
   async getEvent(eventId: number): Promise<BzzoiroEvent> {
     const { data } = await this.http.get<RawBzzoiroEvent>(`/events/${eventId}/`);
     return this.normalizeEvent(data);
   }
 
-  async getLiveEvents(): Promise<BzzoiroEventsResponse> {
-    const { data } = await this.http.get<BzzoiroEventsResponse>('/events/live/');
-    return data;
+  async getLiveEvents(params?: { leagueId?: number; seasonId?: number }): Promise<BzzoiroEvent[]> {
+    const { data } = await this.http.get<{
+      count?: number;
+      results?: RawBzzoiroEvent[];
+    }>('/events/live/', {
+      params: {
+        league_id: params?.leagueId,
+        season_id: params?.seasonId,
+      },
+    });
+    return (data.results ?? []).map((event) => this.normalizeEvent(event));
+  }
+
+  async getFixtureChanges(params: {
+    since?: string;
+    leagueId?: number;
+    change?: string;
+    limit?: number;
+  }): Promise<BzzoiroFixtureChangesResponse> {
+    const { data } = await this.http.get<BzzoiroFixtureChangesResponse>('/fixtures/changes/', {
+      params: {
+        since: params.since,
+        league_id: params.leagueId,
+        change: params.change ?? 'kickoff,status',
+        limit: params.limit ?? 500,
+      },
+    });
+    return {
+      since: data.since,
+      until: data.until,
+      count: data.count ?? data.changes?.length ?? 0,
+      truncated: Boolean(data.truncated),
+      changes: data.changes ?? [],
+    };
   }
 
   async getLeagues(country: string): Promise<BzzoiroLeague[]> {

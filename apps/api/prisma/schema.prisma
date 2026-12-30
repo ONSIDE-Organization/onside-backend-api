@@ -80,6 +80,7 @@ enum AdminRole {
 
 enum JobName {
   CATALOG_SYNC
+  FIXTURE_SYNC
   LOCK_PREDICTIONS
   SCORE_PREDICTIONS
 }
@@ -132,6 +133,14 @@ model User {
 
   @@index([deletedAt])
   @@map("users")
+}
+
+model CatalogSyncState {
+  id                    String    @id @default("default")
+  fixtureChangeCursor   DateTime? @map("fixture_change_cursor")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("catalog_sync_state")
 }
 
 model Competition {

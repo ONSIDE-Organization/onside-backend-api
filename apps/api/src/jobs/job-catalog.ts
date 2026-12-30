@@ -2,7 +2,7 @@ import type { JobName } from '@prisma/client';
 
 export const JOB_CATALOG: Array<{
   name: JobName;
-  slug: 'catalog-sync' | 'lock-predictions' | 'score-predictions';
+  slug: 'catalog-sync' | 'fixture-sync' | 'lock-predictions' | 'score-predictions';
   label: string;
   schedule: string;
 }> = [
@@ -10,7 +10,13 @@ export const JOB_CATALOG: Array<{
     name: 'CATALOG_SYNC',
     slug: 'catalog-sync',
     label: 'Catalog sync',
-    schedule: 'Every 6 hours',
+    schedule: 'Once a day, overnight',
+  },
+  {
+    name: 'FIXTURE_SYNC',
+    slug: 'fixture-sync',
+    label: 'Fixture refresh',
+    schedule: 'Every 5 minutes',
   },
   {
     name: 'LOCK_PREDICTIONS',
@@ -22,7 +28,7 @@ export const JOB_CATALOG: Array<{
     name: 'SCORE_PREDICTIONS',
     slug: 'score-predictions',
     label: 'Score predictions',
-    schedule: 'Every 15 minutes',
+    schedule: 'Every 5 minutes',
   },
 ];
 
